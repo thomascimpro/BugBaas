@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { collection, doc, getDoc, getDocs, runTransaction, setDoc, writeBatch, type Transaction } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, type Transaction, writeBatch } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "../firebase";
 import { BugDexInventoryItem, BugDexUnlock, User } from "../types";
 import { bugLampStatus, shouldAwardBugLamp, withAwardedBugLamp } from "./bugLampService";
@@ -129,6 +129,17 @@ export function bugDexInventoryMap(items: BugDexInventoryItem[]): Record<string,
   return Object.fromEntries(items.map((item) => [item.bugId, item]));
 }
 
+// Unlocks are private, so only the own list is kept. The version stops a slow read from storing an outdated list.
+let ownUnlockCache: { at: number; items: BugDexUnlock[]; uid: string } | null = null;
+let ownUnlockCacheVersion = 0;
+const checkedPointUnlocks = new Map<string, string>();
+const latestItemCache = new Map<string, { at: number; item: BugDexInventoryItem | null }>();
+
+function clearUnlockCache(): void {
+  ownUnlockCache = null;
+  ownUnlockCacheVersion += 1;
+}
+
 type InventoryCacheOptions = { force?: boolean; ttlMs?: number };
 
 function inventoryCacheKey(uid: string): string {
@@ -156,6 +167,7 @@ function writeStoredInventory(uid: string, items: BugDexInventoryItem[]): void {
 }
 
 export function clearBugDexInventoryCache(uid?: string): void {
+  clearUnlockCache();
   if (uid) {
     inventoryCache.delete(uid);
     void AsyncStorage.removeItem(inventoryCacheKey(uid)).catch(() => undefined);
@@ -186,13 +198,18 @@ export async function listBugDexInventory(user: User, options: InventoryCacheOpt
   const snapshot = await getDocs(collection(db, "users", user.uid, "bugdex"));
   const items = sortInventory(mergeLegacyInventory(user, snapshot.docs.map((item) => normalizeInventoryItem(item.id, item.data() as Partial<BugDexInventoryItem>)))
     .map((item) => normalizeInventoryItem(item.bugId, item))
-    .filter(hasOwnedCount));
+    .filter((item) => hasOwnedCount(item) && entryByBugId(item.bugId)));
   inventoryCache.set(user.uid, { at: Date.now(), items });
   writeStoredInventory(user.uid, items);
   return items;
 }
 
 export async function listBugDexUnlocks(user: User): Promise<BugDexUnlock[]> {
+  return (await listAllBugDexUnlocks(user)).filter((item) => entryByBugId(item.bugId));
+}
+
+// Includes bugs that only exist in BugBaas 3.0, so the totals on the account never drop.
+export async function listAllBugDexUnlocks(user: User): Promise<BugDexUnlock[]> {
   if (!isFirebaseConfigured) {
     const unlocks = demoUnlocks.get(user.uid) ?? new Map<string, BugDexUnlock>();
     for (const item of mergeLegacyInventory(user, Array.from(demoInventory.get(user.uid)?.values() ?? [])).map((item) => normalizeInventoryItem(item.bugId, item))) {
@@ -203,11 +220,15 @@ export async function listBugDexUnlocks(user: User): Promise<BugDexUnlock[]> {
       .sort((a, b) => b.lastUnlockedAt.localeCompare(a.lastUnlockedAt));
   }
 
+  // Only the owner may read the unlock history; for colleagues the bugs they have now are used.
+  const isOwner = auth.currentUser?.uid === user.uid;
+  if (isOwner && ownUnlockCache?.uid === user.uid && Date.now() - ownUnlockCache.at < ownInventoryCacheTtlMs) return ownUnlockCache.items;
+  const cacheVersion = ownUnlockCacheVersion;
   const [inventorySnapshot, unlockSnapshot] = await Promise.all([
     getDocs(collection(db, "users", user.uid, "bugdex")),
-    getDocs(collection(db, "users", user.uid, "bugdexUnlocks"))
+    isOwner ? getDocs(collection(db, "users", user.uid, "bugdexUnlocks")) : null
   ]);
-  const unlocks = new Map(unlockSnapshot.docs.map((item) => [item.id, normalizeUnlockItem(item.id, item.data() as Partial<BugDexUnlock>)]));
+  const unlocks = new Map((unlockSnapshot?.docs ?? []).map((item) => [item.id, normalizeUnlockItem(item.id, item.data() as Partial<BugDexUnlock>)]));
   const missingUnlocks = mergeLegacyInventory(user, inventorySnapshot.docs.map((item) => normalizeInventoryItem(item.id, item.data() as Partial<BugDexInventoryItem>)))
     .filter((item) => !unlocks.has(item.bugId))
     .map(bugDexUnlockFromInventory);
@@ -218,10 +239,24 @@ export async function listBugDexUnlocks(user: User): Promise<BugDexUnlock[]> {
       unlocks.set(item.bugId, item);
       batch.set(doc(db, "users", user.uid, "bugdexUnlocks", item.bugId), item);
     }
-    await batch.commit().catch(() => undefined);
+    if (isOwner) await batch.commit().catch(() => undefined);
   }
 
-  return Array.from(unlocks.values()).sort((a, b) => b.lastUnlockedAt.localeCompare(a.lastUnlockedAt));
+  const items = Array.from(unlocks.values()).sort((a, b) => b.lastUnlockedAt.localeCompare(a.lastUnlockedAt));
+  if (isOwner && cacheVersion === ownUnlockCacheVersion) ownUnlockCache = { at: Date.now(), items, uid: user.uid };
+  return items;
+}
+
+export async function latestBugDexItem(user: User): Promise<BugDexInventoryItem | null> {
+  if (!isFirebaseConfigured || auth.currentUser?.uid === user.uid) return (await listBugDexInventory(user))[0] ?? null;
+  const cached = latestItemCache.get(user.uid);
+  if (cached && Date.now() - cached.at < otherInventoryCacheTtlMs) return cached.item;
+  const snapshot = await getDocs(query(collection(db, "users", user.uid, "bugdex"), orderBy("lastUnlockedAt", "desc"), limit(3)));
+  const item = snapshot.empty
+    ? (await listBugDexInventory(user))[0] ?? null
+    : snapshot.docs.map((entry) => normalizeInventoryItem(entry.id, entry.data() as Partial<BugDexInventoryItem>)).find((entry) => hasOwnedCount(entry) && entryByBugId(entry.bugId)) ?? null;
+  latestItemCache.set(user.uid, { at: Date.now(), item });
+  return item;
 }
 
 export async function syncPointUnlockedBugDex(user: Pick<User, "uid" | "totalPoints" | "bugCount">): Promise<void> {
@@ -247,10 +282,15 @@ export async function syncPointUnlockedBugDex(user: Pick<User, "uid" | "totalPoi
     return;
   }
 
+  const unlockedKey = unlockedEntries.map((entry) => entry.id).join("|");
+  if (checkedPointUnlocks.get(user.uid) === unlockedKey) return;
   const snapshot = await getDocs(collection(db, "users", user.uid, "bugdex"));
   const existingIds = new Set(snapshot.docs.map((item) => item.id));
   const missingEntries = unlockedEntries.filter((entry) => !existingIds.has(entry.id));
-  if (!missingEntries.length) return;
+  if (!missingEntries.length) {
+    checkedPointUnlocks.set(user.uid, unlockedKey);
+    return;
+  }
 
   const batch = writeBatch(db);
   for (const entry of missingEntries) {
@@ -268,6 +308,7 @@ export async function syncPointUnlockedBugDex(user: Pick<User, "uid" | "totalPoi
     batch.set(unlockRef, bugDexUnlockItem(entry, "rank_unlock", now, existingUnlock));
   }
   await batch.commit();
+  checkedPointUnlocks.set(user.uid, unlockedKey);
   clearBugDexInventoryCache(user.uid);
 }
 
@@ -471,10 +512,12 @@ export function pickQueuedBugDexRewardEntry(user: User, source: BugDexDropSource
   return pickEntry(source, bonuses.radar_rarity + bugLampStatus(user).rarityBoost);
 }
 
-export async function rollSpecificBugDexDrop(user: User, bugId: string, source: BugDexDropSource, chance = 0.16): Promise<BugDexDropResult | null> {
+export class BugDexRewardAlreadyClaimedError extends Error {}
+
+export async function rollSpecificBugDexDrop(user: User, bugId: string, source: BugDexDropSource, chance = 0.16, rewardEventId?: string): Promise<BugDexDropResult | null> {
   const entry = entryByBugId(bugId);
   if (!entry || Math.random() > chance) return null;
-  return grantSpecificBug(user, entry, source);
+  return grantSpecificBug(user, entry, source, rewardEventId);
 }
 
 export async function grantBugDexReward(user: User, source: BugDexDropSource): Promise<BugDexDropResult> {
@@ -787,12 +830,12 @@ function dailyRewardItem(entry: BugDexEntry, existing: BugDexInventoryItem | nul
     : { bugId: entry.id, count: 1, firstUnlockedAt: now, lastUnlockedAt: now, rarity: entry.rarity, sources: ["daily_login"] };
 }
 
-async function grantSpecificBug(user: User, entry: BugDexEntry, source: BugDexDropSource): Promise<BugDexDropResult> {
+async function grantSpecificBug(user: User, entry: BugDexEntry, source: BugDexDropSource, rewardEventId?: string): Promise<BugDexDropResult> {
   const now = new Date().toISOString();
   const dailyEventId = dailyLimitedRewardEventId(source);
 
   if (!isFirebaseConfigured) {
-    if (dailyEventId && demoEvents.has(`${user.uid}:${dailyEventId}`)) throw new Error("Daily reward already claimed.");
+    if (dailyEventId && demoEvents.has(`${user.uid}:${dailyEventId}`)) throw new BugDexRewardAlreadyClaimedError("Daily reward already claimed.");
     const inventory = demoInventory.get(user.uid) ?? new Map<string, BugDexInventoryItem>();
     const existing = inventory.has(entry.id) ? normalizeInventoryItem(entry.id, inventory.get(entry.id) ?? {}) : null;
     const item = existing
@@ -807,9 +850,13 @@ async function grantSpecificBug(user: User, entry: BugDexEntry, source: BugDexDr
 
   const ref = doc(db, "users", user.uid, "bugdex", entry.id);
   const eventRef = dailyEventId ? doc(db, "users", user.uid, "bugdexEvents", dailyEventId) : null;
+  const rewardEventRef = rewardEventId ? doc(db, "users", user.uid, "bugdexEvents", rewardEventId) : null;
   const result: BugDexDropResult = await runTransaction(db, async (transaction) => {
     const eventSnapshot = eventRef ? await transaction.get(eventRef) : null;
-    if (eventSnapshot?.exists()) throw new Error("Daily reward already claimed.");
+    if (eventSnapshot?.exists()) throw new BugDexRewardAlreadyClaimedError("Daily reward already claimed.");
+    // A reward that is sent again after a lost connection may only count once.
+    const rewardEventSnapshot = rewardEventRef ? await transaction.get(rewardEventRef) : null;
+    if (rewardEventSnapshot?.exists()) throw new BugDexRewardAlreadyClaimedError("Reward already claimed.");
     const snapshot = await transaction.get(ref);
     const existing = snapshot.exists() ? normalizeInventoryItem(entry.id, snapshot.data() as Partial<BugDexInventoryItem>) : null;
     const item: BugDexInventoryItem = existing
@@ -817,6 +864,7 @@ async function grantSpecificBug(user: User, entry: BugDexEntry, source: BugDexDr
       : { bugId: entry.id, count: 1, firstUnlockedAt: now, lastUnlockedAt: now, rarity: entry.rarity, sources: [source] };
     transaction.set(ref, item);
     if (eventRef && dailyEventId) transaction.set(eventRef, { id: dailyEventId, source, createdAt: now });
+    if (rewardEventRef && rewardEventId) transaction.set(rewardEventRef, { id: rewardEventId, source, createdAt: now });
     return { rewardType: "bug", entry, item, isNew: !existing, source };
   });
   clearBugDexInventoryCache(user.uid);
@@ -844,6 +892,7 @@ export async function writeBugDexUnlockBestEffort(uid: string, entry: BugDexEntr
     const snapshot = await getDoc(ref);
     const existing = snapshot.exists() ? snapshot.data() as BugDexUnlock : null;
     await setDoc(ref, bugDexUnlockItem(entry, source, now, existing));
+    clearUnlockCache();
   } catch {
     // Inventory is the source of truth; unlock history is best-effort.
   }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, Animated, Image, ImageSourcePropType, ImageStyle, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { ActivityIndicator, Animated, BackHandler, Image, ImageSourcePropType, ImageStyle, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugJarArt } from "../components/BugJarArt";
 import { BugSwatterHit, playBugSwatterFeedback } from "../components/BugSwatterHit";
@@ -9,6 +9,7 @@ import { BugTowerGame } from "../components/minigames/BugTowerGame";
 import { BubbleSwarmGame } from "../components/minigames/BubbleSwarmGame";
 import { NestDefenseGame } from "../components/minigames/NestDefenseGame";
 import { WebRunnerGame } from "../components/minigames/WebRunnerGame";
+import { showAlert } from "../services/appAlert";
 import { loadArcadeHighScore, saveArcadeRunResult } from "../services/arcadeResultService";
 import { BugDexDropResult, grantBugDexReward, listBugDexInventory } from "../services/bugDexService";
 import { awardBugMasteryXp, bugMasterySessionSkill, listBugMastery, normalizeBugMastery } from "../services/bugMasteryService";
@@ -27,6 +28,7 @@ import {
   createOpenRandomBugSmashDuel,
   claimOpenRandomBugSmashDuel,
   isBugSmashDuelActionForUser,
+  isPermanentDuelSubmitError,
   listOpenRandomBugSmashDuels,
   listBugSmashDuels,
   respondBugSmashDuel,
@@ -67,7 +69,7 @@ const soloCampaignImage = require("../../assets/generated/solo-duel-campaign-hd.
 const soloPowerupLampImage = require("../../assets/generated/solo-powerup-lamp-hd.jpg");
 const soloPowerupSprayImage = require("../../assets/generated/bugspray-hd.png");
 const soloPowerupBombImage = require("../../assets/generated/solo-powerup-bomb-hd.jpg");
-const arcadeShowcaseImage = require("../../assets/generated/ChatGPT Image 18 jun 2026, 22_34_06.png");
+const arcadeShowcaseImage = require("../../assets/generated/arcade-showcase.png");
 const bugTowerImage = require("../../assets/minigames/bug-tower/bug-tower-background.png");
 const bubbleSwarmImage = require("../../assets/minigames/bubble-swarm/bubble-swarm-background.png");
 const arcadeCardArt = {
@@ -258,6 +260,8 @@ function acknowledgedWaitingDuelStorageKey(uid: string): string {
   return `bugbaas:acknowledged-waiting-duels:${uid}`;
 }
 
+const pendingDuelScoreRetryMs = 15_000;
+
 function pendingDuelScoresStorageKey(uid: string): string {
   return `bugbaas:pending-duel-scores:${uid}`;
 }
@@ -291,15 +295,23 @@ async function loadPendingDuelScores(uid: string): Promise<Record<string, BugSma
   }));
 }
 
-async function savePendingDuelScore(uid: string, duelId: string, score: BugSmashDuelScore): Promise<void> {
-  const current = await loadPendingDuelScores(uid);
-  await AsyncStorage.setItem(pendingDuelScoresStorageKey(uid), JSON.stringify({ ...current, [duelId]: score }));
+let pendingDuelScoreWrites: Promise<unknown> = Promise.resolve();
+
+function updatePendingDuelScores(uid: string, update: (scores: Record<string, BugSmashDuelScore>) => Record<string, BugSmashDuelScore>): Promise<void> {
+  const next = pendingDuelScoreWrites.then(async () => {
+    const current = await loadPendingDuelScores(uid);
+    await AsyncStorage.setItem(pendingDuelScoresStorageKey(uid), JSON.stringify(update(current)));
+  });
+  pendingDuelScoreWrites = next.catch(() => undefined);
+  return next;
 }
 
-async function removePendingDuelScore(uid: string, duelId: string): Promise<void> {
-  const current = await loadPendingDuelScores(uid);
-  delete current[duelId];
-  await AsyncStorage.setItem(pendingDuelScoresStorageKey(uid), JSON.stringify(current));
+function savePendingDuelScore(uid: string, duelId: string, score: BugSmashDuelScore): Promise<void> {
+  return updatePendingDuelScores(uid, (current) => ({ ...current, [duelId]: preferredDuelScore(current[duelId], score) }));
+}
+
+function removePendingDuelScore(uid: string, duelId: string): Promise<void> {
+  return updatePendingDuelScores(uid, ({ [duelId]: _removed, ...rest }) => rest);
 }
 
 function RarityStars({ compact = false, rarity, style }: { compact?: boolean; rarity: BugDexRarity; style?: StyleProp<ViewStyle> }) {
@@ -312,6 +324,7 @@ function RarityStars({ compact = false, rarity, style }: { compact?: boolean; ra
 
 export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, onBack, onDuelAccepted, onDuelRequest, onFullscreenChange, onRewardDrop, onUserUpdated }: Props) {
   const { t } = useI18n();
+  const handleBackRef = useRef<() => boolean>(() => false);
   const [users, setUsers] = useState<User[]>([]);
   const [inventory, setInventory] = useState<BugDexInventoryItem[]>([]);
   const [duels, setDuels] = useState<BugSmashDuel[]>([]);
@@ -360,6 +373,10 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   const [dismissedResultDuelIds, setDismissedResultDuelIds] = useState<Set<string>>(new Set());
   const [retryingDuelIds, setRetryingDuelIds] = useState<Set<string>>(new Set());
   const submittedRef = useRef(false);
+  const seenRunDuelIdRef = useRef("");
+  const activeDuelIdRef = useRef(activeDuelId);
+  const gameInProgressRef = useRef(false);
+  activeDuelIdRef.current = activeDuelId;
   const scoreSubmitPromisesRef = useRef<Record<string, Promise<BugSmashDuel> | undefined>>({});
   const soloWaveClearedRef = useRef(false);
   const scoreRef = useRef(0);
@@ -422,6 +439,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   function resetRunState() {
     stopSoloSpray();
     submittedRef.current = false;
+    seenRunDuelIdRef.current = "";
     soloWaveClearedRef.current = false;
     scoreRef.current = 0;
     caughtBugIdsRef.current = [];
@@ -443,6 +461,11 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   }
 
   function returnToArenaHome() {
+    // Otherwise the result that was just closed opens again right away.
+    if (activeDuel?.status === "completed") {
+      const closedDuelId = activeDuel.id;
+      setDismissedResultDuelIds((current) => new Set([...current, closedDuelId]));
+    }
     setActiveDuelId("");
     setActiveDuel(null);
     setTrainingDuel(null);
@@ -466,11 +489,13 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     });
   }
 
-  async function saveDuelScoreNow(duel: BugSmashDuel, submittedScore: BugSmashDuelScore): Promise<BugSmashDuel> {
+  async function saveDuelScoreNow(duel: Pick<BugSmashDuel, "id">, submittedScore: BugSmashDuelScore): Promise<BugSmashDuel> {
     const safeSubmittedScore = preferredDuelScore(localSubmittedScores[duel.id], normalizeDuelScore(submittedScore));
     const existingSubmit = scoreSubmitPromisesRef.current[duel.id];
     if (existingSubmit) return existingSubmit;
-    const submit = submitBugSmashDuelScore(user, duel.id, safeSubmittedScore.score, safeSubmittedScore.caughtBugIds, safeSubmittedScore.bonusScore)
+    const submit = savePendingDuelScore(user.uid, duel.id, safeSubmittedScore)
+      .catch(() => undefined)
+      .then(() => submitBugSmashDuelScore(user, duel.id, safeSubmittedScore.score, safeSubmittedScore.caughtBugIds, safeSubmittedScore.bonusScore))
       .then((savedDuel) => {
         void removePendingDuelScore(user.uid, savedDuel.id).catch(() => undefined);
         setLocalSubmittedScores((current) => {
@@ -487,12 +512,16 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
         return savedDuel;
       })
       .catch(async (error) => {
-        await removePendingDuelScore(user.uid, duel.id).catch(() => undefined);
-        setLocalSubmittedScores((current) => {
-          const next = { ...current };
-          delete next[duel.id];
-          return next;
-        });
+        if (isPermanentDuelSubmitError(error)) {
+          await removePendingDuelScore(user.uid, duel.id).catch(() => undefined);
+          setLocalSubmittedScores((current) => {
+            const next = { ...current };
+            delete next[duel.id];
+            return next;
+          });
+        } else {
+          setLocalSubmittedScores((current) => ({ ...current, [duel.id]: preferredDuelScore(current[duel.id], safeSubmittedScore) }));
+        }
         throw error;
       })
       .finally(() => {
@@ -501,6 +530,27 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     scoreSubmitPromisesRef.current[duel.id] = submit;
     return submit;
   }
+
+  function submitErrorText(error: unknown) {
+    return isPermanentDuelSubmitError(error) ? t("duel.submitFailed") : t("duel.submitQueued");
+  }
+
+  async function flushPendingDuelScores() {
+    const pendingScores = await loadPendingDuelScores(user.uid);
+    Object.entries(pendingScores).forEach(([duelId, pendingScore]) => {
+      const duel = duels.find((item) => item.id === duelId);
+      const savedScore = duel?.scores?.[user.uid];
+      const closed = duel?.status === "cancelled" || duel?.status === "declined" || duel?.status === "expired" || duel?.status === "completed";
+      if (closed || (savedScore && displayDuelScore(savedScore) >= displayDuelScore(pendingScore))) {
+        if (!scoreSubmitPromisesRef.current[duelId]) void removePendingDuelScore(user.uid, duelId).catch(() => undefined);
+        return;
+      }
+      setLocalSubmittedScores((current) => current[duelId] ? current : { ...current, [duelId]: pendingScore });
+      void saveDuelScoreNow({ id: duelId }, pendingScore).then(() => setError("")).catch(() => undefined);
+    });
+  }
+  const flushPendingDuelScoresRef = useRef(flushPendingDuelScores);
+  flushPendingDuelScoresRef.current = flushPendingDuelScores;
 
   async function rememberSoloCampaignProgress(wave: number, lives = soloCampaignLives) {
     const nextWave = Math.max(1, Math.min(soloCampaignMaxWave, Math.floor(wave)));
@@ -568,7 +618,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       setDuels(nextDuels);
       setInventory(nextInventory);
       setActiveSquadIds(sanitizeActiveBugSquad(user.activeBugSquad, nextInventory));
-      if (!activeDuelId) {
+      if (!activeDuelIdRef.current && !gameInProgressRef.current) {
         const actionableDuel = nextDuels.find((duel) => duel.status === "pending" && duel.fromUserId === user.uid && Boolean(duel.scores?.[user.uid]) && !isAcknowledgedWaitingDuel(duel))
           ?? nextDuels.find((duel) => duel.status === "accepted" && !duel.scores?.[user.uid] && !isAcknowledgedWaitingDuel(duel))
           ?? nextDuels.find((duel) => duel.status === "completed" && isDuelParticipant(duel, user) && !duelResultSeenByUser(duel, user));
@@ -640,39 +690,10 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   }, [initialDuelId]);
 
   useEffect(() => {
-    if (!duels.length) return () => undefined;
-    let active = true;
-    void loadPendingDuelScores(user.uid).then((pendingScores) => {
-      if (!active) return;
-      const activePendingScores: Record<string, BugSmashDuelScore> = {};
-      duels.forEach((duel) => {
-        const pendingScore = pendingScores[duel.id];
-        if (!pendingScore || !isDuelParticipant(duel, user)) return;
-        if (duel.scores?.[user.uid]) {
-          void removePendingDuelScore(user.uid, duel.id).catch(() => undefined);
-          return;
-        }
-        const opponentUserId = duel.fromUserId === user.uid ? duel.toUserId : duel.fromUserId;
-        const isOwnSentWaitingDuel = duel.fromUserId === user.uid
-          && (duel.status === "pending" || duel.status === "accepted")
-          && !duel.scores?.[opponentUserId];
-        if (!isOwnSentWaitingDuel) {
-          void removePendingDuelScore(user.uid, duel.id).catch(() => undefined);
-          return;
-        }
-        if (duel.arcadeMode && duel.arcadeMode !== "tap_duel" && displayDuelScore(pendingScore) <= 0) {
-          void removePendingDuelScore(user.uid, duel.id).catch(() => undefined);
-          return;
-        }
-        const safePendingScore = normalizeDuelScore(pendingScore);
-        activePendingScores[duel.id] = safePendingScore;
-        void saveDuelScoreNow(duel, safePendingScore).catch(() => undefined);
-      });
-      setLocalSubmittedScores((current) => ({ ...activePendingScores, ...current }));
-    }).catch(() => undefined);
-    return () => {
-      active = false;
-    };
+    const flush = () => void flushPendingDuelScoresRef.current().catch(() => undefined);
+    flush();
+    const interval = setInterval(flush, pendingDuelScoreRetryMs);
+    return () => clearInterval(interval);
   }, [duels, user.uid]);
 
   useEffect(() => {
@@ -709,24 +730,6 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
 
   useEffect(() => {
     if (!activeDuel) return;
-    const localScore = localSubmittedScores[activeDuel.id];
-    if (!localScore || activeDuel.scores?.[user.uid]) return;
-    const retry = setTimeout(() => {
-      void saveDuelScoreNow(activeDuel, localScore)
-        .then((duel) => {
-          setRetryingDuelIds((current) => {
-            const next = new Set(current);
-            next.delete(duel.id);
-            return next;
-          });
-        })
-        .catch(() => undefined);
-    }, 1800);
-    return () => clearTimeout(retry);
-  }, [activeDuel?.id, activeDuel?.scores, localSubmittedScores, user]);
-
-  useEffect(() => {
-    if (!activeDuel) return;
     const ownScore = activeDuel.scores?.[user.uid];
     if (!ownScore) return;
     const fixedScore = displayDuelScore(ownScore);
@@ -741,30 +744,37 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       .catch(() => undefined);
   }, [activeDuel?.id, activeDuel?.scores, user]);
 
-  const activeLocalStartAt = activeDuel ? localStartAtByDuelId[activeDuel.id] || activeDuel.startAt || "" : "";
+  const activeLocalStartAt = activeDuel ? localStartAtByDuelId[activeDuel.id] ?? "" : "";
   const activeDuelOwnScore = activeDuel?.scores?.[user.uid];
   const activeArcadeMode = activeDuel?.arcadeMode && activeDuel.arcadeMode !== "tap_duel" ? activeDuel.arcadeMode : null;
   const activeArcadeOwnScoreIsZero = Boolean(activeArcadeMode && activeDuelOwnScore && displayDuelScore(activeDuelOwnScore) <= 0);
   const retryingActiveDuel = Boolean(activeDuel && retryingDuelIds.has(activeDuel.id));
   const requesterCanPreplay = Boolean(activeDuel?.status === "pending" && activeDuel.fromUserId === user.uid);
   const duelCanRun = Boolean(activeDuel?.status === "accepted" || requesterCanPreplay);
-  const playerNeedsManualStart = Boolean(duelCanRun && (!activeDuelOwnScore || retryingActiveDuel) && !activeLocalStartAt);
+  const playerNeedsManualStart = Boolean(duelCanRun && ((!activeDuelOwnScore && !(activeDuel && localSubmittedScores[activeDuel.id])) || retryingActiveDuel) && !activeLocalStartAt);
   const playableDuel: BugSmashDuel | null = activeDuel && duelCanRun && activeLocalStartAt
     ? { ...activeDuel, startAt: activeLocalStartAt }
     : activeDuel;
 
   useEffect(() => {
     const runningDuel = trainingDuel ?? activeDuel;
-    if (!runningDuel) return () => undefined;
+    // Arcade games keep their own clock and score.
+    if (!runningDuel || (!trainingDuel && activeArcadeMode)) return () => undefined;
     const canRunDuel = runningDuel.status === "accepted" || (!trainingDuel && runningDuel.status === "pending" && runningDuel.fromUserId === user.uid);
-    if (!canRunDuel || (!trainingDuel && playerNeedsManualStart)) return () => undefined;
+    if (!canRunDuel || (!trainingDuel && !activeLocalStartAt)) return () => undefined;
     const interval = setInterval(() => {
       const timestamp = Date.now();
       setNow(timestamp);
       const effectiveStartAt = trainingDuel ? runningDuel.startAt : activeLocalStartAt || runningDuel.startAt;
       const startAt = effectiveStartAt ? Date.parse(effectiveStartAt) : timestamp;
       const endAt = startAt + runningDuel.durationMs;
+      if (timestamp < endAt) seenRunDuelIdRef.current = runningDuel.id;
       if (timestamp >= endAt) {
+        if (!trainingDuel && !submittedRef.current && seenRunDuelIdRef.current !== runningDuel.id) {
+          // The round passed without being on screen: offer a new start instead of sending 0 points.
+          setLocalStartAtByDuelId(({ [runningDuel.id]: _expired, ...rest }) => rest);
+          return;
+        }
         if (!submittedRef.current) {
           const finalScore = scoreRef.current + duelBonusScore(scoreRef.current, assist);
           if (trainingDuel && soloRun?.mode === "campaign" && finalScore >= soloRun.targetScore) {
@@ -774,7 +784,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
           submittedRef.current = true;
           setRunSubmitted(true);
           if (!trainingDuel && (!runningDuel.arcadeMode || runningDuel.arcadeMode === "tap_duel")) {
-            void saveDuelScoreNow(runningDuel, buildCurrentDuelScore()).catch(() => setError(t("duel.submitFailed")));
+            void saveDuelScoreNow(runningDuel, buildCurrentDuelScore()).catch((event) => setError(submitErrorText(event)));
           }
         }
         return;
@@ -790,7 +800,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       runHelperTowers(helperDuel, timestamp);
     }, duelGameTickMs);
     return () => clearInterval(interval);
-  }, [activeDuel?.id, activeDuel?.status, activeDuel?.startAt, activeDuel?.durationMs, trainingDuel?.id, trainingDuel?.startAt, trainingDuel?.durationMs, activeLocalStartAt, playerNeedsManualStart, assist, soloPowerups.lampFocusActiveUntil, soloRun?.mode, t, user]);
+  }, [activeArcadeMode, activeDuel?.id, activeDuel?.status, activeDuel?.startAt, activeDuel?.durationMs, trainingDuel?.id, trainingDuel?.startAt, trainingDuel?.durationMs, activeLocalStartAt, playerNeedsManualStart, assist, soloPowerups.lampFocusActiveUntil, soloRun?.mode, t, user]);
 
   async function refreshDuels() {
     const nextDuels = await listBugSmashDuels(user);
@@ -875,7 +885,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     setChallengeNotice(t("duel.sendingChallenge"));
     try {
       const duel = await createBugSmashDuel(user, opponent);
-      await onDuelRequest?.(opponent.uid, duel.id);
+      void onDuelRequest?.(opponent.uid, duel.id).catch(() => undefined);
       const startAt = new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString();
       resetRunState();
       setActiveDuelId(duel.id);
@@ -883,7 +893,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       setLocalStartAtByDuelId((current) => ({ ...current, [duel.id]: startAt }));
       setNow(Date.now());
       setChallengeNotice("");
-      await refreshDuels();
+      void refreshDuels().catch(() => undefined);
     } catch (event) {
       setError(event instanceof Error ? event.message : t("duel.createFailed"));
       setChallengeNotice("");
@@ -907,9 +917,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       const claimedRandomDuel = await claimOpenRandomBugSmashDuel(user, options);
       if (claimedRandomDuel) {
         const duel = claimedRandomDuel;
-        await dismissPresentedNotificationsForTarget({ duelId: duel.id, type: "duel" }).catch(() => undefined);
-        await onDuelAccepted?.(duel.fromUserId, duel.id);
-        const startAt = duel.startAt ?? new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString();
+        void dismissPresentedNotificationsForTarget({ duelId: duel.id, type: "duel" }).catch(() => undefined);
+        void onDuelAccepted?.(duel.fromUserId, duel.id).catch(() => undefined);
+        const startAt = new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString();
         resetRunState();
         setSelectedOpponentId(duel.fromUserId);
         setActiveDuelId(duel.id);
@@ -917,11 +927,11 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
         setLocalStartAtByDuelId((current) => ({ ...current, [duel.id]: startAt }));
         setNow(Date.now());
         setChallengeNotice(t("duel.randomMatched", { name: duel.fromUserName }));
-        await refreshDuels();
+        void refreshDuels().catch(() => undefined);
         return;
       }
       const duel = await createOpenRandomBugSmashDuel(user, options);
-      const startAt = duel.startAt ?? new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString();
+      const startAt = new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString();
       resetRunState();
       setSelectedOpponentId("");
       setActiveDuelId(duel.id);
@@ -929,7 +939,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       setLocalStartAtByDuelId((current) => ({ ...current, [duel.id]: startAt }));
       setNow(Date.now());
       setChallengeNotice("");
-      await refreshDuels();
+      void refreshDuels().catch(() => undefined);
     } catch (event) {
       setError(event instanceof Error ? event.message : t("duel.createFailed"));
       setChallengeNotice("");
@@ -962,10 +972,15 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     setError("");
     try {
       const duel = await respondBugSmashDuel(user, activeDuel.id, accepted);
+      if (accepted) {
+        resetRunState();
+        setLocalStartAtByDuelId((current) => ({ ...current, [duel.id]: new Date(Date.now() + bugSmashDuelStartDelayMs).toISOString() }));
+        setNow(Date.now());
+        void onDuelAccepted?.(duel.fromUserId, duel.id).catch(() => undefined);
+      }
       setActiveDuel(duel);
-      await dismissPresentedNotificationsForTarget({ duelId: duel.id, type: "duel" }).catch(() => undefined);
-      if (accepted) await onDuelAccepted?.(duel.fromUserId, duel.id);
-      await refreshDuels();
+      void dismissPresentedNotificationsForTarget({ duelId: duel.id, type: "duel" }).catch(() => undefined);
+      void refreshDuels().catch(() => undefined);
     } catch (event) {
       setError(event instanceof Error ? event.message : t("duel.respondFailed"));
     } finally {
@@ -1319,7 +1334,10 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       setError("");
       try {
         if (!savedScore) {
-          await saveDuelScoreNow(duelToClose, localScore ?? buildCurrentDuelScore());
+          await saveDuelScoreNow(duelToClose, localScore ?? buildCurrentDuelScore()).catch((event) => {
+            if (isPermanentDuelSubmitError(event)) throw event;
+            setChallengeNotice(t("duel.submitQueued"));
+          });
         }
         setAcknowledgedWaitingDuelIds((current) => new Set([...current, duelToClose.id]));
         await saveAcknowledgedWaitingDuelId(user.uid, duelToClose.id).catch(() => undefined);
@@ -1409,7 +1427,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       stopTraining();
       return;
     }
-    Alert.alert(t("duel.soloCancelTitle"), t("duel.soloCancelBody"), [
+    showAlert(t("duel.soloCancelTitle"), t("duel.soloCancelBody"), [
       { text: t("common.keepPlaying"), style: "cancel" },
       { text: t("common.exit"), style: "destructive", onPress: stopTraining }
     ]);
@@ -1563,19 +1581,6 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   const resultRewardPending = Boolean(activeDuel?.status === "completed" && isDuelParticipant(activeDuel, user) && !(activeDuel.rewardClaimedBy ?? []).includes(user.uid));
   const showResultModal = Boolean(activeDuel?.status === "completed" && isDuelParticipant(activeDuel, user) && !duelResultSeenByUser(activeDuel, user) && !dismissedResultDuelIds.has(activeDuel.id));
 
-  useEffect(() => {
-    if (busy) return;
-    const resultDuel = duels.find((duel) =>
-      duel.status === "completed"
-      && isDuelParticipant(duel, user)
-      && !duelResultSeenByUser(duel, user)
-      && !dismissedResultDuelIds.has(duel.id)
-    );
-    if (!resultDuel || activeDuel?.id === resultDuel.id) return;
-    setActiveDuelId(resultDuel.id);
-    setActiveDuel(resultDuel);
-  }, [activeDuel?.id, busy, duels, dismissedResultDuelIds, user.uid]);
-
   const helperInfoItems = [
     { body: t("duel.helperInfo.zap"), name: t("duel.helper.zap") },
     { body: t("duel.helperInfo.sticky"), name: t("duel.helper.sticky") },
@@ -1590,7 +1595,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   const remainingSeconds = gameStartAt && gameDuel ? Math.max(0, Math.ceil((Date.parse(gameStartAt) + gameDuel.durationMs - now) / 1000)) : 0;
   const activeDuelScore = retryingActiveDuel ? (runSubmitted ? score + duelBonusScore(score, assist) : score) : ownSubmittedScore ? displayDuelScore(ownSubmittedScore) : (runSubmitted ? score + duelBonusScore(score, assist) : score);
   const incomingPendingDuel = activeDuel?.status === "pending" && activeDuel.toUserId === user.uid;
-  const showActiveArcadeGame = Boolean(activeDuel && activeArcadeMode && duelCanRun && activeLocalStartAt && (!activeDuelOwnScore || activeArcadeOwnScoreIsZero) && !awaitingOpponentResult);
+  const showActiveArcadeGame = Boolean(activeDuel && activeArcadeMode && duelCanRun && activeLocalStartAt && (!activeDuelOwnScore || activeArcadeOwnScoreIsZero || retryingActiveDuel) && !awaitingOpponentResult);
   const activeGameFullscreen = showActiveArcadeGame || arenaMode === "web_runner" || arenaMode === "nest_defense" || arenaMode === "bug_glide" || arenaMode === "bug_tower" || arenaMode === "bubble_swarm" || Boolean(trainingDuel) || Boolean(duelCanRun && activeLocalStartAt && !playerNeedsManualStart && !awaitingOpponentResult && !runSubmitted);
   const gameScore = trainingDuel && runSubmitted ? score + duelBonusScore(score, assist) : trainingDuel ? score : activeDuelScore;
   const soloCampaign = soloRun?.mode === "campaign" ? soloRun : null;
@@ -1604,11 +1609,49 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   const canUseSoloSprayInGame = Boolean(gameDuel && soloCampaign && isRunning(gameDuel, now) && (soloSprayHeld || lampFocusActive || soloPowerups.lampFocusCharges > 0));
   const canUseSoloBugBombInGame = Boolean(gameDuel && soloCampaign && isRunning(gameDuel, now) && (soloBombPrimed || soloPowerups.bugBombCharges > 0));
 
+  const gameInProgress = Boolean(activeGameFullscreen || busy);
+  gameInProgressRef.current = gameInProgress;
+
+  useEffect(() => {
+    if (gameInProgress) return;
+    const resultDuel = duels.find((duel) =>
+      duel.status === "completed"
+      && isDuelParticipant(duel, user)
+      && !duelResultSeenByUser(duel, user)
+      && !dismissedResultDuelIds.has(duel.id)
+    );
+    if (!resultDuel || activeDuel?.id === resultDuel.id) return;
+    setActiveDuelId(resultDuel.id);
+    setActiveDuel(resultDuel);
+  }, [activeDuel?.id, gameInProgress, duels, dismissedResultDuelIds, user.uid]);
+
   useEffect(() => {
     onFullscreenChange?.(activeGameFullscreen);
   }, [activeGameFullscreen, onFullscreenChange]);
 
   useEffect(() => () => onFullscreenChange?.(false), [onFullscreenChange]);
+
+  handleBackRef.current = () => {
+    if (trainingDuel && !runSubmitted) requestStopTraining();
+    else if (trainingDuel || activeDuel || arenaMode !== "duel") {
+      // A running duel cannot be left halfway, just like the ranked minigames.
+      if (!activeGameFullscreen || trainingDuel || !activeDuel) returnToArenaHome();
+    } else return false;
+    return true;
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => handleBackRef.current());
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!soloCampaign || !soloCampaignWon) return;
+    // Save the win right away, so leaving the result screen never loses the round.
+    if (soloCampaignComplete) void rememberSoloCampaignProgress(1, soloCampaignStartingLives);
+    else void rememberSoloCampaignProgress(soloCampaign.wave + 1, soloCampaignLives);
+  }, [soloCampaignWon, soloCampaignComplete, trainingDuel?.id]);
 
   useEffect(() => {
     if (!soloCampaign || !trainingDuel || !soloCampaignWon) return;
@@ -1665,7 +1708,11 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     if (!activeDuel) return;
     const finalScore = Math.max(1, Math.floor(Number(result.score) || 0));
     const existingScore = activeDuel.scores?.[user.uid];
-    if (existingScore && displayDuelScore(existingScore) >= finalScore) return;
+    if (existingScore && displayDuelScore(existingScore) >= finalScore) {
+      // The retry was not better: keep the old score and close the retry.
+      setRetryingDuelIds((current) => new Set([...current].filter((id) => id !== activeDuel.id)));
+      return;
+    }
     const score = normalizeDuelScore({
       bonusScore: 0,
       caughtBugIds: [],
@@ -1675,26 +1722,18 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     submittedRef.current = true;
     setRunSubmitted(true);
     try {
-      const savedDuel = await submitBugSmashDuelScore(user, activeDuel.id, score.score, score.caughtBugIds, score.bonusScore);
-      setActiveDuel(savedDuel);
-      setLocalSubmittedScores((current) => ({ ...current, [savedDuel.id]: savedDuel.scores?.[user.uid] ?? score }));
-      await removePendingDuelScore(user.uid, savedDuel.id).catch(() => undefined);
-      await refreshDuels();
+      const savedDuel = await saveDuelScoreNow(activeDuel, score);
       void saveArcadeRunResult(
         user.uid,
         result,
         result.mode === "bug_tower" ? { duelId: savedDuel.id, ranked: true } : undefined
       ).catch(() => undefined);
-    } catch {
-      await removePendingDuelScore(user.uid, activeDuel.id).catch(() => undefined);
-      setLocalSubmittedScores((current) => {
-        const next = { ...current };
-        delete next[activeDuel.id];
-        return next;
-      });
-      setRunSubmitted(false);
-      submittedRef.current = false;
-      setError(t("duel.submitFailed"));
+    } catch (event) {
+      if (isPermanentDuelSubmitError(event)) {
+        setRunSubmitted(false);
+        submittedRef.current = false;
+      }
+      setError(submitErrorText(event));
     }
   }
 
@@ -1703,7 +1742,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       setRankedConfirm({ onConfirm });
       return;
     }
-    Alert.alert(t("arcade.rankedConfirmTitle"), t("arcade.rankedConfirmBody"), [
+    showAlert(t("arcade.rankedConfirmTitle"), t("arcade.rankedConfirmBody"), [
       { text: t("common.cancel"), style: "cancel" },
       { text: t("arcade.rankedConfirmStart"), onPress: onConfirm }
     ]);
@@ -2008,7 +2047,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.cardTitle}>{incomingPendingDuel ? t("duel.incomingTitle", { name: activeDuel.fromUserName }) : opponentLabel(activeDuel, user)}</Text>
               <Text style={styles.statusText}>{incomingPendingDuel ? t("duel.incomingStatus") : statusLabel(activeDuel, t)}</Text>
             </View>
-            {duelCanRun && !awaitingOpponentResult ? <Text style={styles.timerText}>{remainingSeconds}s</Text> : <Text style={styles.pendingBadge}>{t("duel.pendingBadge")}</Text>}
+            {duelCanRun && !awaitingOpponentResult && !activeArcadeMode ? <Text style={styles.timerText}>{remainingSeconds}s</Text> : <Text style={styles.pendingBadge}>{t("duel.pendingBadge")}</Text>}
           </View>
 
           {activeDuel.status === "pending" && activeDuel.toUserId === user.uid && (
@@ -2064,7 +2103,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 <Text style={styles.scoreText}>{t("duel.yourScore", { score: activeDuelScore })}</Text>
                 <Text style={styles.scoreText}>{opponentScore ? `${opponentLabel(activeDuel, user)}: ${displayDuelScore(opponentScore)}` : t("duel.waitingScore")}</Text>
               </View>
-              <View style={styles.arena}>
+              {!activeArcadeMode && <View style={styles.arena}>
                 {countdown > 0 ? (
                   <Text style={styles.countdown}>{countdown}</Text>
                 ) : isRunning(playableDuel, now) ? (
@@ -2076,7 +2115,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 ) : (
                   <ActivityIndicator color="#d7bd57" size="large" />
                 )}
-              </View>
+              </View>}
             </>
           )}
 
@@ -2225,13 +2264,16 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
         </Modal>
       )}
       {activeDuel && playerNeedsManualStart && (
-        <Modal animationType="fade" transparent visible onRequestClose={startAcceptedDuel}>
+        <Modal animationType="fade" transparent visible onRequestClose={returnToArenaHome}>
           <View style={styles.startModalBackdrop}>
             <View style={styles.startModalCard}>
               <Text style={styles.startTitle}>{t("duel.readyTitle")}</Text>
               <Text style={styles.startBody}>{t("duel.asyncReadyBody", { name: opponentLabel(activeDuel, user) })}</Text>
               <Pressable style={sharedStyles.button} onPress={startAcceptedDuel}>
                 <Text style={sharedStyles.buttonText}>{t("duel.startNow")}</Text>
+              </Pressable>
+              <Pressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
+                <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
               </Pressable>
             </View>
           </View>
@@ -2258,7 +2300,8 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
       )}
       {activeDuel?.status === "completed" && (
         <Modal animationType="fade" transparent visible={showResultModal} onRequestClose={() => {
-          if (!resultRewardPending) void acknowledgeResult();
+          if (resultRewardPending) returnToArenaHome();
+          else void acknowledgeResult();
         }}>
           <View style={styles.startModalBackdrop}>
             <View style={styles.startModalCard}>

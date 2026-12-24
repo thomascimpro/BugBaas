@@ -7,6 +7,7 @@ import { ArcadeRunResult, User } from "../../types";
 import { BugArtImage } from "../BugArtImage";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
 import { SpriteCrop } from "./SpriteCrop";
+import { GameClock } from "./gameClock";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
 type State = "ready" | "result" | "running";
@@ -29,7 +30,7 @@ const healerAuraRange = 0.13;
 const referenceFieldWidth = 360;
 const maxFieldScale = 2;
 const gameZoomScale = 0.82;
-const arcadeShowcaseImage = require("../../../assets/generated/ChatGPT Image 18 jun 2026, 22_34_06.png");
+const arcadeShowcaseImage = require("../../../assets/generated/arcade-showcase.png");
 const nestImage = require("../../../assets/minigames/extracted/nest_nest.png");
 const towerCost: Record<TowerKind, number> = { rapid: 45, slow: 65, heavy: 80 };
 const towerImage: Record<TowerKind, ImageSourcePropType> = {
@@ -98,6 +99,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   const spawnedBossWavesRef = useRef<Set<number>>(new Set());
   const fieldRef = useRef<View>(null);
   const lastLeakSoundAtRef = useRef(0);
+  const clockRef = useRef(new GameClock());
   const seedRef = useRef(createArcadeSeed("nest_defense", user.uid));
   const statsRef = useRef({ startAt: 0 });
   const finishedRef = useRef(false);
@@ -127,7 +129,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     const startingCoins = 125 + squadAssist.nestDefense.extraCharges * 25;
     finishedRef.current = false;
     seedRef.current = seed ?? createArcadeSeed("nest_defense", `${user.uid}:${Date.now()}`);
-    statsRef.current = { startAt: Date.now() };
+    statsRef.current = { startAt: clockRef.current.restart() };
     enemiesRef.current = [];
     towersRef.current = towerSlots;
     coinsRef.current = startingCoins;
@@ -175,7 +177,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   }
 
   function tick() {
-    const now = Date.now();
+    const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
     if (elapsed >= durationMs) return finish(true);
     setRemainingMs(durationMs - elapsed);
@@ -220,7 +222,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     let next = current;
     towersRef.current = towersRef.current.map((tower) => {
       if (!tower.kind || tower.cooldownUntil > now) return tower;
-      const target = pickTarget(next, tower);
+      const target = pickTarget(next, tower, now);
       if (!target) return tower;
       const spec = towerSpec(tower.kind, tower.level, target.kind, squadAssist.nestDefense.damageMultiplier, squadAssist.nestDefense.fireRateMultiplier);
       next = damageEnemy(next, target.id, spec.damage, now, false, spec.slowMs, tower.kind);
@@ -274,7 +276,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   }
 
   function buyOrUpgrade(slotId: string) {
-    lastControlTapAtRef.current = Date.now();
+    lastControlTapAtRef.current = clockRef.current.now();
     if (state !== "running") return;
     const nextTowers = towersRef.current.map((tower) => {
       if (tower.id !== slotId) return tower;
@@ -300,7 +302,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     if (state !== "running") return;
     const { locationX, locationY, pageX, pageY } = event.nativeEvent;
     fieldRef.current?.measure((_x, _y, width, height, fieldPageX, fieldPageY) => {
-      const now = Date.now();
+      const now = clockRef.current.now();
       if (now - lastControlTapAtRef.current < 120) return;
       if (now < manualCooldownUntilRef.current) return;
       const tapX = Number.isFinite(pageX) ? pageX - fieldPageX : locationX;
@@ -318,7 +320,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   }
 
   function upgradeTap(kind: TapUpgradeKind) {
-    lastControlTapAtRef.current = Date.now();
+    lastControlTapAtRef.current = clockRef.current.now();
     if (state !== "running") return;
     const level = kind === "damage" ? tapDamageLevelRef.current : tapSpeedLevelRef.current;
     if (level >= maxTapUpgradeLevel) return;
@@ -337,9 +339,9 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   }
 
   function useBugSpray() {
-    lastControlTapAtRef.current = Date.now();
+    lastControlTapAtRef.current = clockRef.current.now();
     if (state !== "running") return;
-    const now = Date.now();
+    const now = clockRef.current.now();
     if (now < sprayCooldownUntilRef.current || !enemiesRef.current.length) return;
     sprayCooldownUntilRef.current = now + Math.round(sprayCooldownMs * squadAssist.nestDefense.rechargeMultiplier);
     setSprayCooldownUntil(sprayCooldownUntilRef.current);
@@ -358,9 +360,9 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   }
 
   function useStickyWeb() {
-    lastControlTapAtRef.current = Date.now();
+    lastControlTapAtRef.current = clockRef.current.now();
     if (state !== "running") return;
-    const now = Date.now();
+    const now = clockRef.current.now();
     if (now < stickyCooldownUntilRef.current || !enemiesRef.current.length) return;
     stickyCooldownUntilRef.current = now + Math.round(stickyCooldownMs * squadAssist.nestDefense.rechargeMultiplier);
     setStickyCooldownUntil(stickyCooldownUntilRef.current);
@@ -422,7 +424,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   function finish(won: boolean) {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    const elapsed = Math.min(durationMs, Date.now() - statsRef.current.startAt);
+    const elapsed = Math.min(durationMs, clockRef.current.now() - statsRef.current.startAt);
     const finalScore = Math.max(0, scoreRef.current + waveRef.current * 45 + hpRef.current * 55 + killsRef.current * 7 + manualKillsRef.current * 22 + maxManualComboRef.current * 28 - leakRef.current * 30 + (won ? 180 : 0));
     playBugSound("arcade_finish");
     const highScorePromise = practice ? Promise.resolve(bestScore) : saveArcadeHighScore(user.uid, "nest_defense", finalScore);
@@ -448,7 +450,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     onBack();
   }
 
-  const now = Date.now();
+  const now = clockRef.current.now();
   const maxNestHp = 13 + squadAssist.nestDefense.startingHpBonus;
   const tapDamageCost = tapDamageLevel >= maxTapUpgradeLevel ? null : tapUpgradeCost("damage", tapDamageLevel);
   const tapSpeedCost = tapSpeedLevel >= maxTapUpgradeLevel ? null : tapUpgradeCost("speed", tapSpeedLevel);
@@ -611,19 +613,19 @@ function manualDamageForLevel(level: number, wave: number) {
   return 1 + Math.floor(wave / 7) + (level - 1);
 }
 
-function pickTarget(enemies: Enemy[], tower: Tower) {
+function pickTarget(enemies: Enemy[], tower: Tower, now: number) {
   if (!tower.kind) return null;
   return enemies
     .map((enemy) => ({ enemy, pos: pointOnPath(enemy.progress), spec: towerSpec(tower.kind as TowerKind, tower.level, enemy.kind) }))
     .filter(({ pos, spec }) => distance(pos.x, pos.y, tower.x, tower.y) <= spec.range)
-    .sort((a, b) => targetPriority(b.enemy, tower.kind as TowerKind) - targetPriority(a.enemy, tower.kind as TowerKind) || b.enemy.progress - a.enemy.progress)[0]?.enemy ?? null;
+    .sort((a, b) => targetPriority(b.enemy, tower.kind as TowerKind, now) - targetPriority(a.enemy, tower.kind as TowerKind, now) || b.enemy.progress - a.enemy.progress)[0]?.enemy ?? null;
 }
 
-function targetPriority(enemy: Enemy, towerKind: TowerKind) {
+function targetPriority(enemy: Enemy, towerKind: TowerKind, now: number) {
   if (enemy.kind === "healer") return towerKind === "heavy" ? 24 : 18;
   if (towerKind === "rapid" && (enemy.kind === "fast" || enemy.kind === "swarm")) return 22;
   if (towerKind === "heavy" && (enemy.kind === "tank" || enemy.kind === "boss" || enemy.kind === "armored")) return 22;
-  if (towerKind === "slow" && enemy.slowUntil <= Date.now()) return enemy.kind === "swarm" ? 20 : 14;
+  if (towerKind === "slow" && enemy.slowUntil <= now) return enemy.kind === "swarm" ? 20 : 14;
   return enemy.kind === "boss" ? 12 : enemy.kind === "armored" ? 10 : enemy.kind === "tank" ? 9 : enemy.kind === "fast" ? 7 : enemy.kind === "swarm" ? 6 : 4;
 }
 

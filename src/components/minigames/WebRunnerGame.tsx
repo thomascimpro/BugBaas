@@ -8,6 +8,7 @@ import { ArcadeRunResult, User } from "../../types";
 import { BugArtImage } from "../BugArtImage";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
 import { SpriteCrop } from "./SpriteCrop";
+import { GameClock } from "./gameClock";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
 type RunnerState = "ready" | "result" | "running";
@@ -24,7 +25,7 @@ const difficultyRampMs = 52000;
 const referencePlayfieldWidth = 360;
 const maxPlayfieldScale = 2;
 const gameZoomScale = 0.82;
-const arcadeShowcaseImage = require("../../../assets/generated/ChatGPT Image 18 jun 2026, 22_34_06.png");
+const arcadeShowcaseImage = require("../../../assets/generated/arcade-showcase.png");
 const shieldEffectImage = require("../../../assets/generated/duel_effect_shield_hd.png");
 const speedEffectImage = require("../../../assets/generated/duel_effect_lightning_hd.png");
 const webEffectImage = require("../../../assets/generated/duel_effect_goo_hd.png");
@@ -55,6 +56,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
   const shieldRef = useRef(false);
   const magnetUntilRef = useRef(0);
   const boostUntilRef = useRef(0);
+  const clockRef = useRef(new GameClock());
   const seedRef = useRef(createArcadeSeed("web_runner", user.uid));
   const statsRef = useRef<RunnerStats>(emptyStats());
 
@@ -76,11 +78,15 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     return () => subscription.remove();
   }, [practice, state]);
 
+  // The responder is created once, so it needs the jump of the latest render.
+  const jumpRef = useRef(jump);
+  jumpRef.current = jump;
+
   const panResponder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dx) > 14 || Math.abs(gesture.dy) > 14,
     onPanResponderRelease: (_, gesture) => {
       if (gesture.dy < -24 && Math.abs(gesture.dy) > Math.abs(gesture.dx)) {
-        jump();
+        jumpRef.current();
         return;
       }
       if (gesture.dx > 20) moveLane(1);
@@ -91,7 +97,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
   function startRun() {
     finishingRef.current = false;
     seedRef.current = seed ?? createArcadeSeed("web_runner", `${user.uid}:${Date.now()}`);
-    statsRef.current = { ...emptyStats(), startAt: Date.now() };
+    statsRef.current = { ...emptyStats(), startAt: clockRef.current.restart() };
     laneRef.current = 1;
     jumpUntilRef.current = 0;
     jumpUntilRef.current = 0;
@@ -120,7 +126,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
   }
 
   function tick() {
-    const now = Date.now();
+    const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
     setEntities((current) => {
       const speedBoost = now < boostUntilRef.current ? 0.18 : 0;
@@ -223,7 +229,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
 
   function jump() {
     if (state !== "running") return;
-    const now = Date.now();
+    const now = clockRef.current.now();
     if (now < jumpUntilRef.current) return;
     jumpUntilRef.current = now + jumpDurationMs;
     setJumpUntil(jumpUntilRef.current);
@@ -232,7 +238,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
   function finishRun() {
     if (finishingRef.current) return;
     finishingRef.current = true;
-    const elapsed = Math.max(0, Date.now() - statsRef.current.startAt);
+    const elapsed = Math.max(0, clockRef.current.now() - statsRef.current.startAt);
     const resultDurationMs = Math.min(90000, elapsed);
     const finalScore = liveScore(elapsed, statsRef.current);
     playBugSound("arcade_finish");
@@ -259,7 +265,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     onBack();
   }
 
-  const now = Date.now();
+  const now = clockRef.current.now();
   const jumping = now < jumpUntil;
   const canJump = !jumping;
   const status = shield ? "Shield" : now < magnetUntil ? "Magnet" : now < boostUntil ? "Boost" : jumping ? "Jump" : `Combo ${combo}`;

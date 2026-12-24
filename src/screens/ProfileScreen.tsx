@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { BugArtImage } from "../components/BugArtImage";
 import { DisplayNameModal } from "../components/DisplayNameModal";
 import { SeverityBadge } from "../components/SeverityBadge";
 import { StatusBadge } from "../components/StatusBadge";
 import { TierBadge } from "../components/TierBadge";
+import { showAlert } from "../services/appAlert";
 import { getBadgeArtSource } from "../services/badgeArt";
 import { listBugs } from "../services/bugService";
 import { entryByBugId, listBugDexInventory, listBugDexUnlocks } from "../services/bugDexService";
@@ -135,6 +136,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
     setLoadingBugs(true);
     listBugs()
       .then((items) => setBugs(items.filter((bug) => (bug.reportType ?? "bug") === "bug" && bug.reporterId === user.uid)))
+      .catch(() => undefined)
       .finally(() => setLoadingBugs(false));
     setLoadingBugDex(true);
     Promise.all([listBugDexInventory(user), listBugDexUnlocks(user)])
@@ -142,6 +144,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
         setInventory(items);
         setUnlockHistory(unlocks);
       })
+      .catch(() => undefined)
       .finally(() => setLoadingBugDex(false));
     listBugMastery(user)
       .then((items) => setMasteryByBugId(Object.fromEntries(items.map((item) => [item.bugId, item]))))
@@ -323,7 +326,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
 
   function confirmDeleteOrganization() {
     if (!organization || isPublicUser) return;
-    Alert.alert(
+    showAlert(
       t("profile.organizationDeleteConfirmTitle"),
       t("profile.organizationDeleteConfirmBody", { name: organization.name }),
       [

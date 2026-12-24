@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useI18n } from "../services/i18n";
 import { User } from "../types";
 
@@ -42,7 +42,7 @@ export function DisplayNameModal({ user, visible, onSave, onCancel }: Props) {
 
   return (
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onCancel ? cancel : (() => undefined)}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>{t("modal.nameTitle")}</Text>
           <Text style={styles.subtitle}>{t("modal.nameSubtitle")}</Text>
@@ -64,7 +64,7 @@ export function DisplayNameModal({ user, visible, onSave, onCancel }: Props) {
           )}
           {!!error && <Text style={styles.error}>{tr(error)}</Text>}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

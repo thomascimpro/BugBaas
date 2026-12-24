@@ -1,7 +1,7 @@
 import { doc, runTransaction } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { BugDexInventoryItem, User } from "../types";
-import { BugDexDropResult, BugDexDropSource, pickBugDexRewardEntry } from "./bugDexService";
+import { BugDexDropResult, BugDexDropSource, clearBugDexInventoryCache, pickBugDexRewardEntry } from "./bugDexService";
 import { badgesForUser, titleForPoints } from "./pointsService";
 import { starterBoostedXp } from "./starterBoostService";
 
@@ -56,11 +56,11 @@ export async function claimSoloCampaignBossDailyReward(user: User, bossLevel: nu
   }
 
   const userRef = doc(db, "users", user.uid);
-  const claimRef = doc(db, "users", user.uid, "soloCampaignBossClaims", claimId);
+  const claimRef = doc(db, "users", user.uid, "bugdexEvents", claimId);
   const rewardEntry = reward.kind === "bug" ? pickBugDexRewardEntry(user, reward.source) : null;
   const rewardRef = rewardEntry ? doc(db, "users", user.uid, "bugdex", rewardEntry.id) : null;
 
-  return runTransaction(db, async (transaction) => {
+  const result = await runTransaction(db, async (transaction) => {
     const userSnapshot = await transaction.get(userRef);
     const claimSnapshot = await transaction.get(claimRef);
     const rewardSnapshot = rewardRef ? await transaction.get(rewardRef) : null;
@@ -108,11 +108,14 @@ export async function claimSoloCampaignBossDailyReward(user: User, bossLevel: nu
       rewardSource: reward.kind === "bug" ? reward.source : null,
       rewardType: reward.kind,
       rewardXp: reward.kind === "xp" ? reward.xp : 0,
-      claimedAt: now
+      source: `solo_boss_${bossLevel}`,
+      createdAt: now
     });
 
     return { drop, reward, user: updated };
   });
+  if (result?.drop) clearBugDexInventoryCache(user.uid);
+  return result;
 }
 
 function localDayId(date = new Date()): string {

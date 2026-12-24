@@ -170,6 +170,7 @@ object MovementRadarNative {
       val start = startOverride ?: LocalDate.now(zone).atStartOfDay(zone).toInstant()
       val end = Instant.now()
       val sessions = if (canReadExercise) readMovementSessions(client, start, end) else emptyList()
+      val stepRecords = if (canReadSteps) readStepRecords(client, start, end) else emptyList()
 
       var walkingMeters = 0.0
       var runningMeters = 0.0
@@ -178,7 +179,7 @@ object MovementRadarNative {
       for (session in movementSessions) {
         val distanceMeters = if (canReadDistance) aggregateDistanceMeters(client, session.start, session.end) else 0.0
         val steps = if (canReadSteps && (session.bucket == "walking" || session.bucket == "running")) {
-          aggregateSteps(client, session.start, session.end)
+          aggregateSteps(client, stepRecords, session.start, session.end)
         } else {
           0L
         }
@@ -191,7 +192,7 @@ object MovementRadarNative {
 
       if (canReadSteps) {
         val gaps = gapsOutsideSessions(start, end, movementSessions)
-        val gapSteps = gaps.sumOf { aggregateSteps(client, it.start, it.end) }
+        val gapSteps = gaps.sumOf { aggregateSteps(client, stepRecords, it.start, it.end) }
         walkingMeters += gapSteps * estimatedMetersPerStep
       }
 
@@ -217,16 +218,46 @@ object MovementRadarNative {
       .sortedBy { it.start }
   }
 
-  private suspend fun aggregateSteps(client: HealthConnectClient, start: Instant, end: Instant): Long {
+  private suspend fun readStepRecords(client: HealthConnectClient, start: Instant, end: Instant): List<StepsRecord> {
+    val records = mutableListOf<StepsRecord>()
+    var pageToken: String? = null
+    do {
+      val response = client.readRecords(
+        ReadRecordsRequest(
+          recordType = StepsRecord::class,
+          timeRangeFilter = TimeRangeFilter.between(start, end),
+          pageToken = pageToken
+        )
+      )
+      records.addAll(response.records)
+      pageToken = response.pageToken?.takeIf { it.isNotEmpty() }
+    } while (pageToken != null)
+    return records
+  }
+
+  // Health Connect merges steps that phone and watch recorded at the same time; manual entries do not count.
+  private suspend fun aggregateSteps(client: HealthConnectClient, records: List<StepsRecord>, start: Instant, end: Instant): Long {
     if (!end.isAfter(start)) return 0
-    return client.readRecords(
-      ReadRecordsRequest(
-        recordType = StepsRecord::class,
+    val overlapping = records.filter { it.startTime.isBefore(end) && it.endTime.isAfter(start) }
+    val (trusted, manual) = overlapping.partition { trustedStepRecording(it.metadata.recordingMethod) }
+    if (trusted.isEmpty()) return 0
+    val response = client.aggregate(
+      AggregateRequest(
+        metrics = setOf(StepsRecord.COUNT_TOTAL),
         timeRangeFilter = TimeRangeFilter.between(start, end)
       )
-    ).records
-      .filter { trustedStepRecording(it.metadata.recordingMethod) }
-      .sumOf { it.count }
+    )
+    val merged = response[StepsRecord.COUNT_TOTAL] ?: 0L
+    if (manual.isEmpty()) return merged
+    val trustedPerSource = trusted.groupBy { it.metadata.dataOrigin.packageName }.values.map { source -> source.sumOf { stepsWithin(it, start, end) } }
+    return (merged - manual.sumOf { stepsWithin(it, start, end) }).coerceIn(trustedPerSource.max(), trustedPerSource.sum())
+  }
+
+  private fun stepsWithin(record: StepsRecord, start: Instant, end: Instant): Long {
+    val duration = record.endTime.toEpochMilli() - record.startTime.toEpochMilli()
+    if (duration <= 0L) return record.count
+    val overlap = minInstant(end, record.endTime).toEpochMilli() - maxInstant(start, record.startTime).toEpochMilli()
+    return record.count * overlap.coerceIn(0L, duration) / duration
   }
 
   private suspend fun aggregateDistanceMeters(client: HealthConnectClient, start: Instant, end: Instant): Double {
@@ -261,9 +292,9 @@ object MovementRadarNative {
     val end = Instant.now()
     val start = LocalDate.now(zone).minusDays(30).atStartOfDay(zone).toInstant()
     return listOf(
-      dataTypeStatus("steps", "Stappen", canReadSteps, latestStepsAt(client, start, end)),
-      dataTypeStatus("distance", "Afstand", canReadDistance, latestDistanceAt(client, start, end)),
-      dataTypeStatus("exercise", "Trainingen", canReadExercise, latestExerciseAt(client, start, end))
+      dataTypeStatus("steps", "Stappen", canReadSteps, if (canReadSteps) latestStepsAt(client, start, end) else null),
+      dataTypeStatus("distance", "Afstand", canReadDistance, if (canReadDistance) latestDistanceAt(client, start, end) else null),
+      dataTypeStatus("exercise", "Trainingen", canReadExercise, if (canReadExercise) latestExerciseAt(client, start, end) else null)
     )
   }
 

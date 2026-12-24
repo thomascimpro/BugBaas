@@ -121,6 +121,15 @@ test("rejects an API response without a valid remaining scan count or fallback",
   );
 });
 
+test("handles bugs and statuses that only BugBaas 3.0 knows", () => {
+  const response = { ok: true, scanId: "scan-123", status: "matched", remainingScans: 2, identification: { ...validResponse.identification, bugId: "broodkever" } };
+  const unknown = parseRealBugIdentifyApiResponse(response, undefined, () => false);
+  assert.equal(unknown.status, "not_in_catalog");
+  assert.equal(unknown.identification.bugId, null);
+  assert.equal(parseRealBugIdentifyApiResponse(response, undefined, () => true).status, "matched");
+  assert.equal(parseRealBugIdentifyApiResponse({ ...response, status: "rejected_authenticity" }).status, "rejected_quality");
+});
+
 test("normalizes the configured API base URL", () => {
   assert.equal(realBugScanApiUrl("https://scan.example.com/"), "https://scan.example.com/api/real-bug-identify");
   assert.equal(realBugScanApiUrl(""), "/api/real-bug-identify");

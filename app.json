@@ -3,7 +3,7 @@
     "name": "BugBaas",
     "slug": "bugbaas",
     "scheme": "bugbaas",
-    "version": "2.10.19",
+    "version": "3.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",

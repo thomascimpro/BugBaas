@@ -1,4 +1,4 @@
-import { arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
+import { arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { Organization, OrganizationInvite, OrganizationMember, User } from "../types";
 
@@ -56,7 +56,7 @@ function inviteMatchesUser(invite: OrganizationInvite, user: User): boolean {
   return invite.invitedUserId === user.uid || Boolean(invite.invitedEmail && invite.invitedEmail === cleanInviteEmail(user.email));
 }
 
-function isPermissionDeniedError(error: unknown): boolean {
+export function isPermissionDeniedError(error: unknown): boolean {
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   return code === "permission-denied" || message.includes("missing or insufficient permissions") || message.includes("permission-denied");
@@ -366,13 +366,15 @@ export async function deleteOrganization(manager: User, organizationId: string):
 
   const usersById = new Map([...userByDefaultSnapshot.docs, ...userByMembershipSnapshot.docs].map((item) => [item.id, item]));
   let updatedManager = manager;
+  // One batch: either everything is removed or nothing is.
+  const batch = writeBatch(db);
   for (const item of usersById.values()) {
     const member = item.data() as User;
     const remainingIds = organizationIdsForUser(member).filter((id) => id !== organizationId);
     const memberNames = organizationNamesForUser(member);
     const nextDefaultId = organizationIdForUser(member) === organizationId ? (remainingIds[0] ?? defaultOrganizationId) : organizationIdForUser(member);
     const nextDefaultName = nextDefaultId === defaultOrganizationId ? defaultOrganizationName : (memberNames[nextDefaultId] ?? nextDefaultId);
-    await updateDoc(item.ref, {
+    batch.update(item.ref, {
       organizationId: nextDefaultId,
       organizationName: nextDefaultName,
       organizationIds: arrayRemove(organizationId),
@@ -389,11 +391,12 @@ export async function deleteOrganization(manager: User, organizationId: string):
     }
   }
 
-  await Promise.all(inviteSnapshot.docs
+  inviteSnapshot.docs
     .filter((item) => (item.data() as OrganizationInvite).status === "open")
-    .map((item) => updateDoc(item.ref, { cancelledAt: new Date().toISOString(), status: "cancelled" })));
-  await Promise.all(memberSnapshot.docs.map((item) => deleteDoc(item.ref)));
-  await deleteDoc(doc(db, "organizations", organizationId));
+    .forEach((item) => batch.update(item.ref, { cancelledAt: new Date().toISOString(), status: "cancelled" }));
+  memberSnapshot.docs.forEach((item) => batch.delete(item.ref));
+  batch.delete(doc(db, "organizations", organizationId));
+  await batch.commit();
   return updatedManager;
 }
 
@@ -488,11 +491,13 @@ export async function removeOrganizationMember(manager: User, member: User, orga
   const memberNames = organizationNamesForUser(member);
   const nextDefaultId = member.organizationId === targetOrganizationId ? (remainingIds[0] ?? defaultOrganizationId) : organizationIdForUser(member);
   const nextDefaultName = nextDefaultId === defaultOrganizationId ? defaultOrganizationName : (memberNames[nextDefaultId] ?? nextDefaultId);
-  await updateDoc(doc(db, "users", member.uid), {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "users", member.uid), {
     organizationId: nextDefaultId,
     organizationName: nextDefaultName,
     organizationIds: arrayRemove(targetOrganizationId),
     [`organizationNames.${targetOrganizationId}`]: deleteField()
   });
-  await deleteDoc(doc(db, "organizations", targetOrganizationId, "members", member.uid));
+  batch.delete(doc(db, "organizations", targetOrganizationId, "members", member.uid));
+  await batch.commit();
 }

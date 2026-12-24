@@ -2,7 +2,7 @@ import { doc, getDoc, runTransaction } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { BugDexInventoryItem, BugReport, BugSmashDuel, User } from "../types";
 import { BugDexDropResult, BugDexDropSource, clearBugDexInventoryCache, pickBugDexRewardEntry, grantBugDexReward } from "./bugDexService";
-import { SoloCampaignBossProgress } from "./missionProgressService";
+import { isoWeekId, SoloCampaignBossProgress } from "./missionProgressService";
 import { badgesForUser, titleForPoints } from "./pointsService";
 import { weeklyMissionBonusXp } from "./rewardBalanceService";
 import { starterBoostedXp } from "./starterBoostService";
@@ -98,14 +98,14 @@ const weeklyMissionTemplates: MissionTemplate[] = [
     rewardSource: "weekly_mission",
     rewardType: "xp",
     rewardXp: 25,
-    progressFor: (_user, { bossProgress }) => bossProgress.weekCount
+    progressFor: (_user, { bossProgress }, weekStart) => bossProgress.weekId === isoWeekId(weekStart) ? bossProgress.weekCount : 0
   }
 ];
 
 export function weeklyMissionSet(user: User, bugs: BugReport[], options: { bossProgress?: SoloCampaignBossProgress; duels?: BugSmashDuel[]; inventory?: BugDexInventoryItem[]; now?: Date; soloCampaignWave?: number } = {}): WeeklyMission[] {
   const now = options.now ?? new Date();
   const weekStart = startOfIsoWeek(now);
-  const seed = weekNumber(now);
+  const weekKey = weeklyClaimKey(now);
   const context: WeeklyMissionContext = {
     bugs,
     bossProgress: options.bossProgress ?? { dayCount: 0, dayId: "", updatedAt: "", weekCount: 0, weekId: "" },
@@ -116,7 +116,7 @@ export function weeklyMissionSet(user: User, bugs: BugReport[], options: { bossP
   return weeklyMissionTemplates.map((template) => {
     const progress = Math.min(template.target, template.progressFor(user, context, weekStart));
     return {
-      id: `weekly-v3-${template.id}-${seed}`,
+      id: `weekly-v3-${template.id}-${weekKey}`,
       title: template.title,
       target: template.target,
       progress,
@@ -146,7 +146,7 @@ export function weeklyMissionSetComplete(missions: WeeklyMission[]): boolean {
 }
 
 export function weeklyMissionBonusId(missions: WeeklyMission[]): string {
-  const weekId = missions[0]?.id.split("-").pop() ?? weekNumber(new Date()).toString();
+  const weekId = missions[0]?.id.split("-").pop() ?? weeklyClaimKey(new Date());
   return `weekly-bonus-${weekId}`;
 }
 
@@ -373,13 +373,10 @@ function weekNumber(date: Date): number {
   return Math.ceil((((next.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 }
 
-function isoWeekId(date = new Date()): string {
-  const next = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const day = next.getUTCDay() || 7;
-  next.setUTCDate(next.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(next.getUTCFullYear(), 0, 1));
-  const week = Math.ceil((((next.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-  return `${next.getUTCFullYear()}-${String(week).padStart(2, "0")}`;
+function weeklyClaimKey(date: Date): string {
+  const [year, week] = isoWeekId(date).split("-");
+  // Claims from 2026 were stored without a year; keeping those ids prevents a second claim in a running week.
+  return year === "2026" ? String(Number(week)) : `${year}w${week}`;
 }
 
 function weeklyWalkingKm(user: User, weekStart: Date): number {

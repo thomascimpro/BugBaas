@@ -1,7 +1,8 @@
-import { collection, doc, getDocs, limit, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { BugDexInventoryItem, TradeRequest, User } from "../types";
-import { entryByBugId, listBugDexInventory } from "./bugDexService";
+import { clearBugDexInventoryCache, entryByBugId, listBugDexInventory } from "./bugDexService";
+import { getRecentDocuments } from "./recentDocuments";
 
 const demoTrades: TradeRequest[] = [];
 const maxTradeBugIdsPerSide = 6;
@@ -60,8 +61,8 @@ export async function listTradeRequests(user: User): Promise<TradeRequest[]> {
     return mergeTradeLists(demoTrades.filter((trade) => trade.fromUserId === user.uid || trade.toUserId === user.uid));
   }
 
-  const fromSnapshot = await getDocs(query(collection(db, "trades"), where("fromUserId", "==", user.uid), limit(tradeListLimit)));
-  const toSnapshot = await getDocs(query(collection(db, "trades"), where("toUserId", "==", user.uid), limit(tradeListLimit)));
+  const fromSnapshot = await getRecentDocuments("trades", "fromUserId", user.uid, tradeListLimit);
+  const toSnapshot = await getRecentDocuments("trades", "toUserId", user.uid, tradeListLimit);
   return mergeTradeLists([...fromSnapshot.docs, ...toSnapshot.docs].map((item) => item.data() as TradeRequest));
 }
 
@@ -90,13 +91,13 @@ export async function createTradeRequest(fromUser: User, toUser: User, offerBugI
   if (offerBugIds.length > maxTradeBugIdsPerSide || requestBugIds.length > maxTradeBugIdsPerSide) throw new Error("Kies maximaal 6 bugs per kant.");
   if (offerBugIds.some((bugId) => requestBugIds.includes(bugId))) throw new Error("Kies twee verschillende bugs.");
 
-  const inventory = await listBugDexInventory(fromUser);
+  const inventory = await listBugDexInventory(fromUser, { force: true });
   const offerCounts = aggregateBugIds(offerBugIds);
   for (const [bugId, amount] of offerCounts) {
     const offer = inventory.find((item) => item.bugId === bugId);
     if (!offer || ownedCount(offer) < amount) throw new Error("Je hebt deze bug niet.");
   }
-  const recipientInventory = await listBugDexInventory(toUser);
+  const recipientInventory = await listBugDexInventory(toUser, { force: true });
   const requestCounts = aggregateBugIds(requestBugIds);
   for (const [bugId, amount] of requestCounts) {
     const requested = recipientInventory.find((item) => item.bugId === bugId);
@@ -150,7 +151,7 @@ export async function respondToTradeRequest(user: User, trade: TradeRequest, acc
 
   const tradeRef = doc(db, "trades", trade.id);
 
-  return runTransaction(db, async (transaction) => {
+  const accepted = await runTransaction(db, async (transaction) => {
     const freshTradeSnapshot = await transaction.get(tradeRef);
     if (!freshTradeSnapshot.exists()) throw new Error("Ruilverzoek niet gevonden.");
     const freshTrade = freshTradeSnapshot.data() as TradeRequest;
@@ -208,6 +209,9 @@ export async function respondToTradeRequest(user: User, trade: TradeRequest, acc
 
     return { ...freshTrade, ...acceptedUpdate };
   });
+  clearBugDexInventoryCache(accepted.fromUserId);
+  clearBugDexInventoryCache(accepted.toUserId);
+  return accepted;
 }
 
 export async function cancelTradeRequest(user: User, trade: TradeRequest): Promise<TradeRequest> {

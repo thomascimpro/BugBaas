@@ -11,15 +11,16 @@ import {
   signOut,
   updateProfile
 } from "firebase/auth";
-import { arrayUnion, collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
+import { arrayUnion, collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "../firebase";
-import { BugComment, BugReport, Organization, OrganizationMember, User } from "../types";
-import { entryByBugId, listBugDexInventory, listBugDexUnlocks, syncPointUnlockedBugDex } from "./bugDexService";
+import { BugReport, Organization, OrganizationMember, User } from "../types";
+import { entryByBugId, listBugDexInventory, listAllBugDexUnlocks, syncPointUnlockedBugDex } from "./bugDexService";
 import { normalizeBugLampActiveUntil, normalizeBugLampCount, withActivatedBugLamp } from "./bugLampService";
 import { sanitizeActiveBugSquad } from "./bugSquadService";
 import { bestUnlockedCharacterId, CharacterId, CharacterUnlockContext, defaultCharacterId, isCharacterUnlocked, safeCharacterId } from "./characterService";
-import { cleanOrganizationName, defaultOrganizationId, defaultOrganizationName, organizationIdsForUser, organizationNamesForUser, organizationSlug } from "./organizationService";
+import { cleanOrganizationName, defaultOrganizationId, defaultOrganizationName, isPermissionDeniedError, organizationIdsForUser, organizationNamesForUser, organizationSlug } from "./organizationService";
 import { badgesForUser, titleForPoints } from "./pointsService";
+import { localDayId } from "./missionProgressService";
 import { starterBoostedXp, withStarterBoostIfEligible } from "./starterBoostService";
 
 export const upvotePointValue = 3;
@@ -30,6 +31,7 @@ export const splatRewardPoints = 10;
 const presenceWriteMinIntervalMs = 5 * 60 * 1000;
 const userListCacheTtlMs = 5 * 60 * 1000;
 const leaderboardCacheTtlMs = 10 * 60 * 1000;
+const reactionRecountIntervalMs = 7 * 24 * 60 * 60 * 1000;
 const userListLimit = 75;
 const leaderboardLimit = 25;
 
@@ -109,33 +111,32 @@ function publicUser(user: User): User {
   return { ...user, email: "", notificationPushToken: "" };
 }
 
-async function listAllBugsForScores(): Promise<BugReport[]> {
-  if (!isFirebaseConfigured) return [];
-  const orgIds = await currentUserOrganizationIds();
-  const publicSnapshot = await getDocs(collection(db, "bugs"));
-  const orgSnapshots = await Promise.all(orgIds.map((orgId) => getDocs(query(collection(db, "organizationBugs"), where("organizationId", "==", orgId)))));
-  return [
-    ...publicSnapshot.docs.map((item) => ({ ...(item.data() as BugReport), collectionName: "bugs" as const })),
-    ...orgSnapshots.flatMap((snapshot) => snapshot.docs.map((item) => ({ ...(item.data() as BugReport), collectionName: "organizationBugs" as const })))
-  ];
+async function readReports(uid: string, organizationIds: string[], onlyOwn: boolean) {
+  const own = onlyOwn ? [where("reporterId", "==", uid)] : [];
+  const snapshots = await Promise.all([
+    getDocs(query(collection(db, "bugs"), ...own)),
+    ...organizationIds.map((id) => getDocs(query(collection(db, "organizationBugs"), where("organizationId", "==", id), ...own)))
+  ]);
+  return snapshots.flatMap((snapshot) => snapshot.docs);
 }
 
-async function currentUserOrganizationIds(): Promise<string[]> {
-  const uid = auth.currentUser?.uid;
-  if (!uid) return [];
-  const snapshot = await getDoc(doc(db, "users", uid));
-  return snapshot.exists() ? organizationIdsForUser(snapshot.data() as User) : [];
-}
-
-async function countUserComments(uid: string, bugs: BugReport[]): Promise<number> {
-  if (!isFirebaseConfigured) return 0;
-  let total = 0;
-  for (const bug of bugs) {
-    const collectionName = bug.collectionName ?? (bug.organizationId && bug.organizationId !== defaultOrganizationId ? "organizationBugs" : "bugs");
-    const snapshot = await getDocs(collection(db, collectionName, bug.id, "comments"));
-    total += snapshot.docs.filter((item) => (item.data() as BugComment).authorId === uid).length;
+// Reads every report, so this only runs once in a while. Votes and comments update the counters themselves.
+async function countOwnReactions(uid: string, organizationIds: string[]): Promise<{ comments: number; upvotesGiven: number }> {
+  const reports = await readReports(uid, organizationIds, false);
+  let comments = 0;
+  for (const report of reports) {
+    comments += (await getDocs(query(collection(report.ref, "comments"), where("authorId", "==", uid)))).size;
   }
-  return total;
+  return { comments, upvotesGiven: reports.filter((report) => ((report.data() as BugReport).upvoteUserIds ?? []).includes(uid)).length };
+}
+
+function reactionRecountKey(uid: string): string {
+  return `bugbaas:reactionRecount:${uid}`;
+}
+
+async function reactionRecountDue(uid: string): Promise<boolean> {
+  const last = Number(await AsyncStorage.getItem(reactionRecountKey(uid)).catch(() => null));
+  return !(Date.now() - last < reactionRecountIntervalMs);
 }
 
 async function withPublicStats(user: User): Promise<User> {
@@ -148,13 +149,13 @@ async function bugDexAchievementStats(user: Pick<User, "uid" | "activeBugSquad" 
   }
   const [inventory, unlocks] = await Promise.all([
     listBugDexInventory(user as User),
-    listBugDexUnlocks(user as User)
+    listAllBugDexUnlocks(user as User)
   ]);
   return {
     activeBugSquad: sanitizeActiveBugSquad(user.activeBugSquad, inventory),
     bugDexCount: unlocks.length,
-    legendaryBugDexCount: unlocks.filter((item) => entryByBugId(item.bugId)?.rarity === "Legendarisch").length,
-    mythicBugDexCount: unlocks.filter((item) => entryByBugId(item.bugId)?.rarity === "Mythisch").length,
+    legendaryBugDexCount: unlocks.filter((item) => (entryByBugId(item.bugId)?.rarity ?? item.rarity) === "Legendarisch").length,
+    mythicBugDexCount: unlocks.filter((item) => (entryByBugId(item.bugId)?.rarity ?? item.rarity) === "Mythisch").length,
     tradedBugDexCount: unlocks.filter((item) => item.sources.includes("trade")).length,
     upgradedBugDexCount: unlocks.filter((item) => item.sources.includes("combine")).length
   };
@@ -311,34 +312,38 @@ export async function touchUserActivity(userOrUid: Pick<User, "uid"> | string, f
 }
 
 export async function syncEngagementPoints(user: User): Promise<User> {
-  const bugs = await listAllBugsForScores();
-  const commentCount = await countUserComments(user.uid, bugs);
-  const upvoteGivenCount = bugs.filter((bug) => (bug.upvoteUserIds ?? []).includes(user.uid)).length;
-  const upvoteReceivedCount = bugs
-    .filter((bug) => bug.reporterId === user.uid)
-    .reduce((total, bug) => total + (bug.upvoteCount ?? 0), 0);
   const bugDexStats = await bugDexAchievementStats(user);
 
   if (!isFirebaseConfigured) {
-    const pointsDelta =
-      (commentCount - (user.commentPointCount ?? 0)) * commentPointValue
-      + (upvoteGivenCount - (user.upvoteGivenPointCount ?? 0)) * upvoteGivenPointValue
-      + (upvoteReceivedCount - (user.upvoteReceivedPointCount ?? 0)) * upvotePointValue;
-    const totalPoints = Math.max(0, user.totalPoints + starterBoostedXp(user, pointsDelta));
-    const updated = normalizeUser({ ...user, ...bugDexStats, totalPoints, commentPointCount: commentCount, upvoteGivenPointCount: upvoteGivenCount, upvoteReceivedPointCount: upvoteReceivedCount });
+    const updated = normalizeUser({ ...user, ...bugDexStats });
     demoUsers.set(updated.email, updated);
     if (demoUser?.uid === user.uid) demoUser = updated;
     return updated;
   }
 
   const ref = doc(db, "users", user.uid);
-  return runTransaction(db, async (transaction) => {
+  const startSnapshot = await getDoc(ref);
+  if (!startSnapshot.exists()) throw new Error("Gebruiker niet gevonden.");
+  const start = startSnapshot.data() as User;
+  const organizationIds = organizationIdsForUser(start);
+  const ownReports = await readReports(user.uid, organizationIds, true);
+  const upvoteReceivedCount = ownReports.reduce((total, report) => total + ((report.data() as BugReport).upvoteCount ?? 0), 0);
+  const recount = await reactionRecountDue(user.uid) ? await countOwnReactions(user.uid, organizationIds) : null;
+
+  let recounted = false;
+  const synced = await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error("Gebruiker niet gevonden.");
     const current = snapshot.data() as User;
+    const previousComments = current.commentPointCount ?? 0;
+    const previousGiven = current.upvoteGivenPointCount ?? 0;
+    // A vote or comment placed during the recount makes the recount outdated.
+    recounted = recount !== null && previousComments === (start.commentPointCount ?? 0) && previousGiven === (start.upvoteGivenPointCount ?? 0);
+    const commentCount = recounted && recount ? recount.comments : previousComments;
+    const upvoteGivenCount = recounted && recount ? recount.upvotesGiven : previousGiven;
     const pointsDelta =
-      (commentCount - (current.commentPointCount ?? 0)) * commentPointValue
-      + (upvoteGivenCount - (current.upvoteGivenPointCount ?? 0)) * upvoteGivenPointValue
+      (commentCount - previousComments) * commentPointValue
+      + (upvoteGivenCount - previousGiven) * upvoteGivenPointValue
       + (upvoteReceivedCount - (current.upvoteReceivedPointCount ?? 0)) * upvotePointValue;
     const totalPoints = Math.max(0, current.totalPoints + starterBoostedXp(current, pointsDelta));
     const updated = normalizeUser({ ...current, ...bugDexStats, active: true, totalPoints, commentPointCount: commentCount, upvoteGivenPointCount: upvoteGivenCount, upvoteReceivedPointCount: upvoteReceivedCount });
@@ -356,11 +361,13 @@ export async function syncEngagementPoints(user: User): Promise<User> {
     });
     return updated;
   });
+  if (recounted) await AsyncStorage.setItem(reactionRecountKey(user.uid), String(Date.now())).catch(() => undefined);
+  return synced;
 }
 
 export async function syncMovementKilometers(user: User, todayKm: number, weekKm = todayKm): Promise<User> {
   if (!Number.isFinite(todayKm) || !Number.isFinite(weekKm) || (todayKm <= 0 && weekKm <= 0)) return normalizeUser(user);
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDayId();
   const week = isoWeekId();
   const roundedTodayKm = Math.max(0, Math.round(todayKm * 100) / 100);
   const roundedWeekKm = Math.max(roundedTodayKm, Math.round((Number.isFinite(weekKm) ? weekKm : todayKm) * 100) / 100);
@@ -466,34 +473,35 @@ export async function createOrganizationForUser(user: User, organizationName: st
   const userRef = doc(db, "users", user.uid);
   const organizationRef = doc(db, "organizations", organizationId);
   const memberRef = doc(db, "organizations", organizationId, "members", user.uid);
-  await runTransaction(db, async (transaction) => {
-    const organizationSnapshot = await transaction.get(organizationRef);
-    if (organizationSnapshot.exists()) throw new Error("Deze organisatie bestaat al.");
-    const now = new Date().toISOString();
-    const organization: Organization = {
-      id: organizationId,
-      name,
-      createdBy: user.uid,
-      createdByName: user.displayName,
-      createdAt: now
-    };
-    transaction.set(organizationRef, organization);
-    const member: OrganizationMember = {
-      uid: user.uid,
-      displayName: user.displayName,
-      email: user.email,
-      role: "owner",
-      organizationId,
-      organizationName: name,
-      joinedAt: now
-    };
-    transaction.set(memberRef, member);
-    transaction.update(userRef, {
-      organizationId,
-      organizationName: name,
-      organizationIds: arrayUnion(organizationId),
-      [`organizationNames.${organizationId}`]: name
-    });
+  const now = new Date().toISOString();
+  const organization: Organization = {
+    id: organizationId,
+    name,
+    createdBy: user.uid,
+    createdByName: user.displayName,
+    createdAt: now
+  };
+  const member: OrganizationMember = {
+    uid: user.uid,
+    displayName: user.displayName,
+    email: user.email,
+    role: "owner",
+    organizationId,
+    organizationName: name,
+    joinedAt: now
+  };
+  // Non-members may not read an organization, so a taken name shows up as a refused write.
+  const batch = writeBatch(db);
+  batch.set(organizationRef, organization);
+  batch.set(memberRef, member);
+  batch.update(userRef, {
+    organizationId,
+    organizationName: name,
+    organizationIds: arrayUnion(organizationId),
+    [`organizationNames.${organizationId}`]: name
+  });
+  await batch.commit().catch((error) => {
+    throw isPermissionDeniedError(error) ? new Error("Deze organisatie bestaat al.") : error;
   });
 
   return updated;
@@ -623,6 +631,19 @@ export async function listUsersLight(): Promise<User[]> {
   return users;
 }
 
+export async function listOrganizationUsers(organizationId: string): Promise<User[]> {
+  if (!isFirebaseConfigured) return (await listUsersLight()).filter((user) => organizationIdsForUser(user).includes(organizationId));
+  const snapshots = await Promise.all([
+    getDocs(query(collection(db, "users"), where("organizationIds", "array-contains", organizationId))),
+    getDocs(query(collection(db, "users"), where("organizationId", "==", organizationId)))
+  ]);
+  const members = new Map(snapshots.flatMap((snapshot) => snapshot.docs.map((item) => [item.id, item.data() as User] as const)));
+  const currentIsTest = members.get(auth.currentUser?.uid ?? "")?.testAccount === true;
+  return Array.from(members.values())
+    .filter((user) => user.active !== false && (user.testAccount === true) === currentIsTest)
+    .map((user) => normalizeUser(publicUser(user)));
+}
+
 export async function listUsers(): Promise<User[]> {
   if (!isFirebaseConfigured) {
     const currentIsTest = Boolean(demoUser?.testAccount);
@@ -658,7 +679,7 @@ export async function listUsers(): Promise<User[]> {
 
 type LeaderboardListOptions = {
   complete?: boolean;
-  fresh?: boolean;
+  maxAgeMs?: number;
 };
 
 export async function listLeaderboardUsers(options: LeaderboardListOptions = {}): Promise<User[]> {
@@ -673,15 +694,11 @@ export async function listLeaderboardUsers(options: LeaderboardListOptions = {})
 
   const currentUid = auth.currentUser?.uid;
   const cacheKey = `leaderboard:${options.complete ? "all" : "top"}:${currentUid ?? "anonymous"}`;
-  if (!options.fresh) {
-    const cached = cachedUserLists.get(cacheKey);
-    if (cached && Date.now() - cached.at < leaderboardCacheTtlMs) return cached.items;
-    const stored = await readStoredUserList(cacheKey, leaderboardCacheTtlMs);
-    if (stored) {
-      cachedUserLists.set(cacheKey, { at: Date.now(), items: stored });
-      return stored;
-    }
-  }
+  const maxAgeMs = options.maxAgeMs ?? leaderboardCacheTtlMs;
+  const cached = cachedUserLists.get(cacheKey);
+  if (cached && Date.now() - cached.at < maxAgeMs) return cached.items;
+  const stored = await readStoredUserList(cacheKey, maxAgeMs);
+  if (stored) return stored;
 
   const currentSnapshot = currentUid ? await getDoc(doc(db, "users", currentUid)) : null;
   const currentIsTest = Boolean(currentSnapshot?.exists() && (currentSnapshot.data() as User).testAccount);
@@ -708,7 +725,8 @@ export async function getUserById(uid: string): Promise<User | null> {
   if (!snapshot.exists()) return null;
   const user = snapshot.data() as User;
   if (user.active === false) return null;
-  return withPublicStats(user.uid === auth.currentUser?.uid ? user : publicUser(user));
+  // Colleagues keep their own counts up to date; their unlock history is private.
+  return user.uid === auth.currentUser?.uid ? withPublicStats(user) : normalizeUser(publicUser(user));
 }
 
 export async function applyUserPoints(uid: string, pointsDelta: number, bugCountDelta: number): Promise<User | null> {
@@ -728,20 +746,22 @@ export async function applyUserPoints(uid: string, pointsDelta: number, bugCount
   }
 
   const ref = doc(db, "users", uid);
-  const snapshot = await getDoc(ref);
-  if (!snapshot.exists()) return null;
-  const user = snapshot.data() as User;
-  const totalPoints = Math.max(0, user.totalPoints + starterBoostedXp(user, pointsDelta));
-  const bugCount = Math.max(0, user.bugCount + bugCountDelta);
-  const updated = normalizeUser({ ...user, totalPoints, bugCount, title: titleForPoints(totalPoints) });
-  await updateDoc(ref, {
-    badges: updated.badges,
-    bugCount: updated.bugCount,
-    characterId: updated.characterId,
-    title: updated.title,
-    totalPoints: updated.totalPoints
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) return null;
+    const user = snapshot.data() as User;
+    const totalPoints = Math.max(0, user.totalPoints + starterBoostedXp(user, pointsDelta));
+    const bugCount = Math.max(0, user.bugCount + bugCountDelta);
+    const updated = normalizeUser({ ...user, totalPoints, bugCount, title: titleForPoints(totalPoints) });
+    transaction.update(ref, {
+      badges: updated.badges,
+      bugCount: updated.bugCount,
+      characterId: updated.characterId,
+      title: updated.title,
+      totalPoints: updated.totalPoints
+    });
+    return updated;
   });
-  return updated;
 }
 
 export async function recordBugSplat(user: User): Promise<{ user: User; milestone: boolean }> {

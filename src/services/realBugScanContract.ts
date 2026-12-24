@@ -106,19 +106,23 @@ function validateIdentification(value: unknown): asserts value is RealBugIdentif
   normalizeIdentification(value);
 }
 
-export function parseRealBugIdentifyApiResponse(value: unknown, fallbackRemainingScans?: number): RealBugIdentifyApiResponse {
+export function parseRealBugIdentifyApiResponse(value: unknown, fallbackRemainingScans?: number, knownBug: (bugId: string) => boolean = () => true): RealBugIdentifyApiResponse {
   if (!isRecord(value) || value.ok !== true || !isNonEmptyString(value.scanId)) invalidResponse();
-  if (!statuses.has(value.status as RealBugScanStatus) || value.status === "already_spotted") invalidResponse();
+  // The server also serves BugBaas 3.0, which knows an extra status and more bugs.
+  const status = value.status === "rejected_authenticity" ? "rejected_quality" : value.status;
+  if (!statuses.has(status as RealBugScanStatus) || status === "already_spotted") invalidResponse();
   const remainingScans = value.remainingScans === undefined || value.remainingScans === null
     ? fallbackRemainingScans
     : value.remainingScans;
   if (!Number.isInteger(remainingScans) || Number(remainingScans) < 0 || Number(remainingScans) > 3) invalidResponse();
+  const identification = normalizeIdentification(value.identification);
+  const unknownMatch = status === "matched" && identification.bugId !== null && !knownBug(identification.bugId);
   return {
     ok: true,
     scanId: value.scanId.trim(),
-    status: value.status as RealBugIdentifyApiResponse["status"],
+    status: unknownMatch ? "not_in_catalog" : status as RealBugIdentifyApiResponse["status"],
     remainingScans: Number(remainingScans),
-    identification: normalizeIdentification(value.identification)
+    identification: unknownMatch ? { ...identification, bugId: null } : identification
   };
 }
 

@@ -2,8 +2,9 @@ import { collection, doc, getDocs, limit, onSnapshot, query, runTransaction, set
 import { db, isFirebaseConfigured } from "../firebase";
 import { ArcadeMode, BugSmashDuel, BugSmashDuelScore, User } from "../types";
 import { createArcadeSeed } from "./arcadeResultService";
-import { BugDexDropResult, grantBugDexReward, grantBugDexRewardInTransaction, pickBugDexRewardEntry, repairBugDexRewardInTransaction, writeBugDexUnlockBestEffort } from "./bugDexService";
+import { BugDexDropResult, clearBugDexInventoryCache, grantBugDexReward, grantBugDexRewardInTransaction, pickBugDexRewardEntry, repairBugDexRewardInTransaction, writeBugDexUnlockBestEffort } from "./bugDexService";
 import { badgesForUser, bugDexEntries, titleForPoints } from "./pointsService";
+import { getRecentDocuments, subscribeRecentDocuments } from "./recentDocuments";
 import { duelLossXp, duelWinXp } from "./rewardBalanceService";
 import { starterBoostedXp } from "./starterBoostService";
 
@@ -19,6 +20,7 @@ const duelRatingDecayFloor = 1000;
 const duelRatingDecayPerDay = 5;
 const duelListLimit = 60;
 const openRandomDuelScoreTtlMs = 48 * 60 * 60 * 1000;
+const acceptedDuelTtlMs = 7 * 24 * 60 * 60 * 1000;
 const randomOpponentRepeatWindowMs = 15 * 60 * 1000;
 
 type CreateDuelOptions = {
@@ -263,7 +265,7 @@ function duelResultForUser(duel: BugSmashDuel, userId: string): BugSmashDuelClai
 function isActiveDuelBetween(duel: BugSmashDuel, firstUserId: string, secondUserId: string) {
   const samePair = (duel.fromUserId === firstUserId && duel.toUserId === secondUserId)
     || (duel.fromUserId === secondUserId && duel.toUserId === firstUserId);
-  return samePair && (duel.status === "pending" || duel.status === "accepted");
+  return samePair && (duel.status === "pending" || duel.status === "accepted") && !isExpiredDuel(duel);
 }
 
 function duelCreatedToday(duel: BugSmashDuel, day = localDayId()): boolean {
@@ -305,7 +307,11 @@ function duelCompletedTodayBetween(duel: BugSmashDuel, firstUserId: string, seco
     && localDayId(new Date(duelCompletedAt(duel))) === day;
 }
 
-function isExpiredOpenRandomDuelScore(duel: BugSmashDuel, now = Date.now()): boolean {
+function isExpiredDuel(duel: BugSmashDuel, now = Date.now()): boolean {
+  if (duel.status === "accepted") {
+    const acceptedAtMs = new Date(duel.updatedAt).getTime();
+    return Number.isFinite(acceptedAtMs) && now - acceptedAtMs >= acceptedDuelTtlMs;
+  }
   if (duel.matchType !== "random" || duel.status !== "pending" || duel.toUserId !== "random") return false;
   const submittedAt = duel.scores?.[duel.fromUserId]?.submittedAt;
   if (!submittedAt) return false;
@@ -313,8 +319,8 @@ function isExpiredOpenRandomDuelScore(duel: BugSmashDuel, now = Date.now()): boo
   return Number.isFinite(submittedAtMs) && now - submittedAtMs >= openRandomDuelScoreTtlMs;
 }
 
-function expireOpenRandomDuelScore(duel: BugSmashDuel, now = nowIso()): BugSmashDuel {
-  if (!isExpiredOpenRandomDuelScore(duel, new Date(now).getTime())) return duel;
+function expireDuel(duel: BugSmashDuel, now = nowIso()): BugSmashDuel {
+  if (!isExpiredDuel(duel, new Date(now).getTime())) return duel;
   return {
     ...duel,
     status: "expired",
@@ -335,7 +341,7 @@ function pickRandomOpponent(fromUser: User, candidates: User[], duels: BugSmashD
   const eligible = candidates.filter((candidate) =>
     candidate.uid !== fromUser.uid
     && candidate.active !== false
-    && !duels.some((duel) => !isExpiredOpenRandomDuelScore(duel) && isActiveDuelBetween(duel, fromUser.uid, candidate.uid))
+    && !duels.some((duel) => !isExpiredDuel(duel) && isActiveDuelBetween(duel, fromUser.uid, candidate.uid))
   );
   if (!eligible.length) throw new Error("Geen random tegenstander beschikbaar.");
   const preferred = eligible.filter((candidate) => !recentOpponentIds.has(candidate.uid));
@@ -414,7 +420,7 @@ export async function claimOpenRandomBugSmashDuel(user: User, options: CreateDue
   if (!isFirebaseConfigured) {
     const now = nowIso();
     Array.from(demoDuels.values()).forEach((duel) => {
-      const expired = expireOpenRandomDuelScore(duel, now);
+      const expired = expireDuel(duel, now);
       if (expired !== duel) demoDuels.set(duel.id, expired);
     });
     const openDuels = Array.from(demoDuels.values())
@@ -424,9 +430,9 @@ export async function claimOpenRandomBugSmashDuel(user: User, options: CreateDue
         && duel.toUserId === "random"
         && duel.fromUserId !== user.uid
         && Boolean(duel.scores?.[duel.fromUserId])
-        && !isExpiredOpenRandomDuelScore(duel)
+        && !isExpiredDuel(duel)
         && matchesArcadeMode(duel)
-        && !ownDuels.some((ownDuel) => !isExpiredOpenRandomDuelScore(ownDuel) && isActiveDuelBetween(ownDuel, user.uid, duel.fromUserId))
+        && !ownDuels.some((ownDuel) => !isExpiredDuel(ownDuel) && isActiveDuelBetween(ownDuel, user.uid, duel.fromUserId))
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const preferredOpenDuels = openDuels.filter((duel) => !recentOpponentIds.has(duel.fromUserId));
@@ -455,9 +461,9 @@ export async function claimOpenRandomBugSmashDuel(user: User, options: CreateDue
     .filter((duel) =>
       duel.fromUserId !== user.uid
       && Boolean(duel.scores?.[duel.fromUserId])
-      && !isExpiredOpenRandomDuelScore(duel)
+      && !isExpiredDuel(duel)
       && matchesArcadeMode(duel)
-      && !ownDuels.some((ownDuel) => !isExpiredOpenRandomDuelScore(ownDuel) && isActiveDuelBetween(ownDuel, user.uid, duel.fromUserId))
+      && !ownDuels.some((ownDuel) => !isExpiredDuel(ownDuel) && isActiveDuelBetween(ownDuel, user.uid, duel.fromUserId))
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const preferredCandidates = candidates.filter((duel) => !recentOpponentIds.has(duel.fromUserId));
@@ -471,8 +477,8 @@ export async function claimOpenRandomBugSmashDuel(user: User, options: CreateDue
     const duel = snapshot.data() as BugSmashDuel;
     if (duel.matchType !== "random" || duel.status !== "pending" || duel.toUserId !== "random" || duel.fromUserId === user.uid) return null;
     if (!duel.scores?.[duel.fromUserId]) return null;
-    if (isExpiredOpenRandomDuelScore(duel)) {
-      const expired = expireOpenRandomDuelScore(duel);
+    if (isExpiredDuel(duel)) {
+      const expired = expireDuel(duel);
       transaction.update(ref, { status: expired.status, updatedAt: expired.updatedAt });
       return null;
     }
@@ -498,25 +504,33 @@ export async function claimOpenRandomBugSmashDuel(user: User, options: CreateDue
   });
 }
 
-export async function listBugSmashDuels(user: User): Promise<BugSmashDuel[]> {
+const duelListCache = new Map<string, { at: number; duels: BugSmashDuel[] }>();
+
+export async function listBugSmashDuels(user: User, maxAgeMs = 0): Promise<BugSmashDuel[]> {
   if (!isFirebaseConfigured) {
     const now = nowIso();
     Array.from(demoDuels.values()).forEach((duel) => {
-      const expired = expireOpenRandomDuelScore(duel, now);
+      const expired = expireDuel(duel, now);
       if (expired !== duel) demoDuels.set(duel.id, expired);
     });
     return Array.from(demoDuels.values())
       .filter((duel) => isParticipant(duel, user))
-      .map((duel) => expireOpenRandomDuelScore(duel))
+      .map((duel) => expireDuel(duel))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  const sent = await getDocs(query(collection(db, "bugSmashDuels"), where("fromUserId", "==", user.uid), limit(duelListLimit)));
-  const received = await getDocs(query(collection(db, "bugSmashDuels"), where("toUserId", "==", user.uid), limit(duelListLimit)));
+  const cached = duelListCache.get(user.uid);
+  if (cached && Date.now() - cached.at < maxAgeMs) return cached.duels.map((duel) => expireDuel(duel));
+
+  const sent = await getRecentDocuments("bugSmashDuels", "fromUserId", user.uid, duelListLimit);
+  const received = await getRecentDocuments("bugSmashDuels", "toUserId", user.uid, duelListLimit);
   const byId = new Map<string, BugSmashDuel>();
   sent.docs.forEach((item) => byId.set(item.id, item.data() as BugSmashDuel));
   received.docs.forEach((item) => byId.set(item.id, item.data() as BugSmashDuel));
-  return Array.from(byId.values()).map((duel) => expireOpenRandomDuelScore(duel)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // Butterfly Catch only exists in BugBaas 3.0.
+  const duels = Array.from(byId.values()).filter((duel) => String(duel.arcadeMode) !== "butterfly_catch").map((duel) => expireDuel(duel)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  duelListCache.set(user.uid, { at: Date.now(), duels });
+  return duels;
 }
 
 export async function listOpenRandomBugSmashDuels(user: User): Promise<BugSmashDuel[]> {
@@ -526,16 +540,16 @@ export async function listOpenRandomBugSmashDuels(user: User): Promise<BugSmashD
     && duel.toUserId === "random"
     && duel.fromUserId === user.uid
     && Boolean(duel.scores?.[duel.fromUserId])
-    && !isExpiredOpenRandomDuelScore(duel);
+    && !isExpiredDuel(duel);
 
   if (!isFirebaseConfigured) {
     const now = nowIso();
     Array.from(demoDuels.values()).forEach((duel) => {
-      const expired = expireOpenRandomDuelScore(duel, now);
+      const expired = expireDuel(duel, now);
       if (expired !== duel) demoDuels.set(duel.id, expired);
     });
     return Array.from(demoDuels.values())
-      .map((duel) => expireOpenRandomDuelScore(duel))
+      .map((duel) => expireDuel(duel))
       .filter(filterOpen)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
@@ -548,7 +562,7 @@ export async function listOpenRandomBugSmashDuels(user: User): Promise<BugSmashD
     limit(duelListLimit)
   ));
   return openSnapshot.docs
-    .map((item) => expireOpenRandomDuelScore(item.data() as BugSmashDuel))
+    .map((item) => expireDuel(item.data() as BugSmashDuel))
     .filter(filterOpen)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
@@ -562,7 +576,7 @@ export function countIncomingBugSmashDuelActionsForUser(duels: BugSmashDuel[], u
 }
 
 function isIncomingBugSmashDuelActionForUser(duel: BugSmashDuel, userId: string): boolean {
-  if (isExpiredOpenRandomDuelScore(duel)) return false;
+  if (isExpiredDuel(duel) || String(duel.arcadeMode) === "butterfly_catch") return false;
   if (duel.toUserId !== userId) return false;
   if (duel.status === "pending") return true;
   if (duel.status === "accepted") return !duel.scores?.[userId];
@@ -570,7 +584,7 @@ function isIncomingBugSmashDuelActionForUser(duel: BugSmashDuel, userId: string)
 }
 
 export function isBugSmashDuelActionForUser(duel: BugSmashDuel, userId: string): boolean {
-  if (isExpiredOpenRandomDuelScore(duel)) return false;
+  if (isExpiredDuel(duel)) return false;
   if (duel.fromUserId !== userId && duel.toUserId !== userId) return false;
   const opponentId = duel.fromUserId === userId ? duel.toUserId : duel.fromUserId;
   const ownScore = duel.scores?.[userId];
@@ -607,8 +621,8 @@ export function subscribeBugSmashDuelActionCount(user: User, onCount: (count: nu
     publish();
   };
 
-  const unsubscribeSent = onSnapshot(query(collection(db, "bugSmashDuels"), where("fromUserId", "==", user.uid), limit(duelListLimit)), (snapshot) => syncSnapshot(sentDuels, snapshot));
-  const unsubscribeReceived = onSnapshot(query(collection(db, "bugSmashDuels"), where("toUserId", "==", user.uid), limit(duelListLimit)), (snapshot) => syncSnapshot(receivedDuels, snapshot));
+  const unsubscribeSent = subscribeRecentDocuments("bugSmashDuels", "fromUserId", user.uid, duelListLimit, (snapshot) => syncSnapshot(sentDuels, snapshot));
+  const unsubscribeReceived = subscribeRecentDocuments("bugSmashDuels", "toUserId", user.uid, duelListLimit, (snapshot) => syncSnapshot(receivedDuels, snapshot));
   return () => {
     unsubscribeSent();
     unsubscribeReceived();
@@ -621,7 +635,7 @@ export function subscribeIncomingBugSmashDuelActionCount(user: User, onCount: (c
     return () => undefined;
   }
 
-  return onSnapshot(query(collection(db, "bugSmashDuels"), where("toUserId", "==", user.uid), limit(duelListLimit)), (snapshot) => {
+  return subscribeRecentDocuments("bugSmashDuels", "toUserId", user.uid, duelListLimit, (snapshot) => {
     const duels = snapshot.docs.map((item) => item.data() as BugSmashDuel);
     onCount(countIncomingBugSmashDuelActionsForUser(duels, user.uid));
   });
@@ -634,7 +648,7 @@ export function subscribeBugSmashDuel(duelId: string, onDuel: (duel: BugSmashDue
     return () => undefined;
   }
   return onSnapshot(duelRef(duelId), (snapshot) => {
-    onDuel(snapshot.exists() ? snapshot.data() as BugSmashDuel : null);
+    onDuel(snapshot.exists() ? expireDuel(snapshot.data() as BugSmashDuel) : null);
   });
 }
 
@@ -692,7 +706,15 @@ export async function cancelBugSmashDuel(user: User, duelId: string): Promise<bo
   });
 }
 
+const permanentSubmitErrors = new Set(["Duel niet gevonden.", "Duel is niet actief.", "Duel score is verlopen.", "Je doet niet mee aan dit duel."]);
+
+export function isPermanentDuelSubmitError(error: unknown): boolean {
+  if ((error as { code?: string } | null)?.code === "permission-denied") return true;
+  return error instanceof Error && permanentSubmitErrors.has(error.message);
+}
+
 export async function submitBugSmashDuelScore(user: User, duelId: string, score: number, caughtBugIds: string[], bonusScore: number): Promise<BugSmashDuel> {
+  duelListCache.delete(user.uid);
   const submit = (duel: BugSmashDuel): BugSmashDuel => {
     if (!isParticipant(duel, user)) throw new Error("Je doet niet mee aan dit duel.");
     const requesterCanPreplay = duel.status === "pending" && duel.fromUserId === user.uid;
@@ -743,8 +765,8 @@ export async function submitBugSmashDuelScore(user: User, duelId: string, score:
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists()) throw new Error("Duel niet gevonden.");
     const currentDuel = snapshot.data() as BugSmashDuel;
-    if (isExpiredOpenRandomDuelScore(currentDuel)) {
-      const expired = expireOpenRandomDuelScore(currentDuel);
+    if (isExpiredDuel(currentDuel)) {
+      const expired = expireDuel(currentDuel);
       transaction.update(ref, { status: expired.status, updatedAt: expired.updatedAt });
       throw new Error("Duel score is verlopen.");
     }
@@ -906,6 +928,7 @@ export async function claimBugSmashDuelReward(user: User, duelId: string): Promi
     return { alreadyClaimed, drop, repaired, result, rewardGranted, user: updatedUser };
   });
   if (claim?.drop?.rewardType === "bug") {
+    clearBugDexInventoryCache(user.uid);
     void writeBugDexUnlockBestEffort(user.uid, claim.drop.entry, "duel_win", new Date().toISOString());
   }
   return claim;

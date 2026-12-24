@@ -4,7 +4,7 @@ import { BugArtImage } from "../components/BugArtImage";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { LastCatchSummary, LeaderboardRow } from "../components/LeaderboardRow";
 import { MedalIcon } from "../components/MedalIcon";
-import { entryByBugId, listBugDexInventory } from "../services/bugDexService";
+import { entryByBugId, latestBugDexItem } from "../services/bugDexService";
 import { bugDexEntryName, useI18n } from "../services/i18n";
 import { BugDexRarity } from "../services/pointsService";
 import { defaultOrganizationId, organizationIdsForUser, organizationNamesForUser } from "../services/organizationService";
@@ -84,7 +84,7 @@ export function LeaderboardScreen({ currentUser, onBack: _onBack, onSelectUser }
   useEffect(() => {
     let active = true;
     async function load() {
-      const [nextUsers, previousSeason] = await Promise.all([listLeaderboardUsers({ complete: true, fresh: true }), getDuelSeasonSummary().catch(() => null)]);
+      const [nextUsers, previousSeason] = await Promise.all([listLeaderboardUsers({ complete: true, maxAgeMs: 60 * 1000 }), getDuelSeasonSummary().catch(() => null)]);
       const catchUsers = nextUsers;
       const catchPairs = await Promise.all(catchUsers.map(async (item) => [item.uid, await latestCatchForUser(item)] as const));
       if (!active) return;
@@ -194,10 +194,7 @@ export function LeaderboardScreen({ currentUser, onBack: _onBack, onSelectUser }
 
 async function latestCatchForUser(user: User): Promise<LastCatchSummary | null> {
   try {
-    const inventory = await listBugDexInventory(user);
-    const latest = inventory
-      .filter((item) => item.lastUnlockedAt)
-      .sort((a, b) => Date.parse(b.lastUnlockedAt) - Date.parse(a.lastUnlockedAt))[0];
+    const latest = await latestBugDexItem(user);
     if (!latest) return null;
     const entry = entryByBugId(latest.bugId);
     return {

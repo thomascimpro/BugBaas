@@ -2,8 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import * as firebaseAuth from "firebase/auth";
-import { getAuth, initializeAuth, type Persistence } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { connectAuthEmulator, getAuth, initializeAuth, type Persistence } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 
 const extra = Constants.expoConfig?.extra ?? {};
 
@@ -49,3 +49,9 @@ function initializeFirebaseAuth() {
 
 export const auth = initializeFirebaseAuth();
 export const db = getFirestore(app);
+
+// Local QA only: never set this variable for a release build.
+if (process.env.EXPO_PUBLIC_FIREBASE_EMULATOR === "1") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8181);
+}

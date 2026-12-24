@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SeverityBadge } from "../components/SeverityBadge";
 import { StatusBadge } from "../components/StatusBadge";
+import { showAlert } from "../services/appAlert";
 import { addBugComment, deleteOwnBug, listBugComments, toggleBugUpvote, updateBugStatus, updateOwnBug } from "../services/bugService";
 import { severityLabel, statusLabel, useI18n } from "../services/i18n";
 import { defaultOrganizationId } from "../services/organizationService";
@@ -33,6 +34,7 @@ type Props = {
 export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdded, onOpenProfile, onDeleted }: Props) {
   const { t, tr } = useI18n();
   const [busy, setBusy] = useState(false);
+  const statusBusyRef = useRef(false);
   const [voteBusy, setVoteBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
@@ -70,7 +72,8 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
   }, [bug.description, bug.severity, bug.steps, bug.title]);
 
   async function changeStatus(status: BugStatus) {
-    if (!canUpdateStatus) return;
+    if (!canUpdateStatus || statusBusyRef.current) return;
+    statusBusyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -78,6 +81,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : t("detail.statusFailed"));
     } finally {
+      statusBusyRef.current = false;
       setBusy(false);
     }
   }
@@ -132,14 +136,14 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
 
   async function openProfile(uid: string) {
     setError("");
-    const profile = await getUserById(uid);
+    const profile = await getUserById(uid).catch(() => null);
     if (profile) onOpenProfile(profile);
     else setError(t("detail.profileMissing"));
   }
 
   function confirmDelete() {
     if (user.uid !== bug.reporterId || deleteBusy) return;
-    Alert.alert(t("detail.deleteTitle"), t("detail.deleteBody"), [
+    showAlert(t("detail.deleteTitle"), t("detail.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
       { text: t("common.delete"), style: "destructive", onPress: () => void removeBug() }
     ]);

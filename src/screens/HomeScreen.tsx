@@ -133,7 +133,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
   const duelLeaders = duelRankedUsers.slice(0, 3);
   const scoreRank = rankForMetric(rankedUsers, user.uid, (item) => item.totalPoints);
   const duelRank = rankForMetric(rankedUsers, user.uid, duelRating);
-  const unlockedDexCount = Math.max(user.bugDexCount ?? 0, inventory.length, unlockHistory.length);
+  const unlockedDexCount = Math.max(inventory.length, unlockHistory.length) || Math.min(user.bugDexCount ?? 0, bugDexEntries.length);
   const activeSquadIds = sanitizeActiveBugSquad(user.activeBugSquad, inventory);
   const activeSquadEntries = activeSquadIds
     .map((bugId) => entryByBugId(bugId))
@@ -163,6 +163,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
   const buddyMotionStyle = buddyBeeMotionStyle(buddyActiveTask?.action, buddyAnim);
   const buddyProgress = Math.min(100, Math.round((buddyMasteryProgressXp / buddyMasteryNextXp) * 100));
   const buddyLastAction = buddyCareState.lastAction ? buddyActionLabel(buddyCareState.lastAction, t) : t("buddy.noAction");
+  const missionDay = localDayId();
   const dailyMissions = dailyMissionSet(user, { bossProgress, duels, realBugScanProgress });
   const dailyMissionIdsKey = dailyMissions.map((mission) => mission.id).join("|");
   const missions = weeklyMissionSet(user, bugs, { bossProgress, duels, inventory, soloCampaignWave });
@@ -173,16 +174,21 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
   const showBugLamp = lampStatus.active || lampStatus.count > 0;
 
   useEffect(() => {
-    listLeaderboardUsers({ complete: true, fresh: true }).then(setUsers);
+    listLeaderboardUsers({ complete: true }).then(setUsers);
     listBugs().then(setBugs);
-    listBugSmashDuels(user).then(setDuels).catch(() => setDuels([]));
+    listBugSmashDuels(user, 2 * 60 * 1000).then(setDuels).catch(() => setDuels([]));
     listBugDexInventory(user).then(setInventory);
     listBugDexUnlocks(user).then(setUnlockHistory).catch(() => setUnlockHistory([]));
     listBugMastery(user).then((items) => setMasteryByBugId(Object.fromEntries(items.map((item) => [item.bugId, item])))).catch(() => setMasteryByBugId({}));
     loadSoloCampaignProgress(user.uid).then((progress) => setSoloCampaignWave(progress.wave)).catch(() => setSoloCampaignWave(1));
+  }, [user.uid]);
+
+  useEffect(() => {
+    // Progress loaded yesterday must not count for the missions of a new day.
+    setRealBugScanProgress(0);
     loadSoloCampaignBossProgress(user.uid).then(setBossProgress).catch(() => undefined);
     getDailyRealBugScanProgress(user).then(setRealBugScanProgress).catch(() => setRealBugScanProgress(0));
-  }, [user.uid]);
+  }, [missionDay, user.uid]);
 
   useEffect(() => {
     refreshMovementProgress();
@@ -213,7 +219,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
 
   useEffect(() => {
     fetchClaimedDailyMissionIds(user, dailyMissions.map((mission) => mission.id)).then(setClaimedDailyIds).catch(() => setClaimedDailyIds(new Set()));
-    isDailyMissionBonusClaimed(user).then(setDailyBonusClaimed).catch(() => setDailyBonusClaimed(false));
+    isDailyMissionBonusClaimed(user, dailyMissions).then(setDailyBonusClaimed).catch(() => setDailyBonusClaimed(false));
   }, [dailyMissionIdsKey, user.uid]);
 
   useEffect(() => {
@@ -278,12 +284,10 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
       }
 
       const result = await claimMovementRadarBonusesForApp(user.uid, movementBoost);
+      // The phone has already marked these bugs as claimed, so hand them over before anything that can fail.
+      if (result.bugIds.length > 0) onMovementRadarClaimed?.(result.bugIds);
       if (result.estimatedKm > 0) await onMovementRegistered?.(result.estimatedKm, result.estimatedWeekKm);
       if (result.estimatedKm > 0) await awardWalkingBugMasteryXp(result.estimatedKm);
-      if (result.bugIds.length > 0) {
-        onMovementRadarClaimed?.(result.bugIds);
-        await claimQueuedRadarBugs().catch(() => []);
-      }
       await refreshMovementProgress();
     } catch {
       await refreshMovementProgress();
@@ -596,7 +600,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
     try {
       const result = await claimDailyMissionBonusWithReward(user, dailyMissions);
       if (!result) {
-        setDailyBonusClaimed(await isDailyMissionBonusClaimed(user));
+        setDailyBonusClaimed(await isDailyMissionBonusClaimed(user, dailyMissions));
         return;
       }
       onUserUpdated?.(result.user);

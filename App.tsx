@@ -3,7 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Image, ImageSourcePropType, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Image, ImageSourcePropType, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { AppNotification, BugComment, BugReport, NotificationSettings, User } from "./src/types";
 import { activateBugLamp, applyUserPoints, createOrganizationForUser, ensureUserDocument, getUserById, login, loginWithGoogle, logout, markHelpSeen, recordBugSplat, register, subscribeAuth, syncEngagementPoints, syncMovementKilometers, touchUserActivity, updateUserCharacter, updateUserDisplayName } from "./src/services/userService";
 import { activeBugSquadBonuses } from "./src/services/bugSquadService";
@@ -19,6 +19,7 @@ import { BugDexScreen } from "./src/screens/BugDexScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { RealBugScanScreen } from "./src/screens/RealBugScanScreen";
 import { BugSmashDuelScreen } from "./src/screens/BugSmashDuelScreen";
+import { sharedStyles } from "./src/screens/sharedStyles";
 import { AppBackground } from "./src/components/AppBackground";
 import { BottomNav } from "./src/components/BottomNav";
 import { WalkingBugsLayer } from "./src/components/WalkingBugsLayer";
@@ -33,8 +34,9 @@ import { HelpTourOverlay } from "./src/components/HelpTourOverlay";
 import { allBugArtIds, BugArtId } from "./src/services/bugArt";
 import { CharacterId, CharacterUnlockContext } from "./src/services/characterService";
 import { bugDexEntryName, LanguageProvider, rarityLabel, useI18n } from "./src/services/i18n";
-import { listBugs } from "./src/services/bugService";
-import { BugDexDropResult, BugDexDropSource, claimDailyLoginBug, entryByBugId, grantBugDexReward, hasBugDexRewardAvailable, pickBugDexRewardEntry, pickQueuedBugDexRewardEntry, prepareDailyLoginBug, rollSpecificBugDexDrop } from "./src/services/bugDexService";
+import { showAlert } from "./src/services/appAlert";
+import { getBugById } from "./src/services/bugService";
+import { BugDexDropResult, BugDexDropSource, BugDexRewardAlreadyClaimedError, claimDailyLoginBug, entryByBugId, grantBugDexReward, grantBugDexRewardOnce, hasBugDexRewardAvailable, pickBugDexRewardEntry, pickQueuedBugDexRewardEntry, prepareDailyLoginBug, rollSpecificBugDexDrop } from "./src/services/bugDexService";
 import { badgeDefinitions, getTierForPoints, userTiers, type BadgeDefinition, type BugDexEntry, type UserTier } from "./src/services/pointsService";
 import { getFitnessSyncerStatus } from "./src/services/fitnessSyncerService";
 import { claimMovementRadarBonuses, claimMovementRadarBonusesForApp, claimQueuedRadarBugs, requestHealthConnectPermissions } from "./src/services/movementRadarService";
@@ -64,11 +66,13 @@ import { subscribeIncomingBugSmashDuelActionCount } from "./src/services/bugSmas
 import { setRadarRequestCounts } from "./src/services/movementRadarService";
 import { getOwnDuelSeasonClaim, previousDuelSeasonId } from "./src/services/duelSeasonService";
 import { installWebUiSounds } from "./src/services/soundService";
+import { createPendingRewardStore, type StoredReward } from "./src/services/pendingRewardStore";
 import { shouldPresentBugDexDropImmediately } from "./src/services/rewardPresentation";
 import { subscribeIncomingTradeRequestCount } from "./src/services/tradeService";
 
 export type RouteName = "home" | "bugs" | "new" | "detail" | "leaderboard" | "profile" | "userProfile" | "bugdex" | "realBugScan" | "settings" | "duel";
 
+const startupRetryMs = 5000;
 const helpTourVersion = "full-help-v2";
 const helpTourVersionKey = (uid: string) => `bugbaas:helpTour:${helpTourVersion}:${uid}`;
 const changelogSeenKey = (uid: string, version: string) => `bugbaas:changelog:${version}:${uid}`;
@@ -77,6 +81,9 @@ const duelSeasonPopupSeenKey = (uid: string, seasonId: string) => `bugbaas:duelS
 const commentForegroundSpawnChance = 0.16;
 const upvoteForegroundSpawnChance = 0.1;
 const maxQueuedForegroundBugs = 12;
+const caughtRewardRetryMs = 30_000;
+const maxCaughtRewardRetries = 5;
+const pendingRewardStore = createPendingRewardStore(AsyncStorage);
 const startupEngagementSyncDelayMs = 4000;
 const startupMovementCheckDelayMs = 2500;
 const startupNotificationRegistrationDelayMs = 3500;
@@ -106,6 +113,16 @@ type PendingForegroundReward = {
   source: BugDexDropSource;
   starterBoostBonus?: boolean;
 };
+
+// Bugs that just wander by may escape; every other bug was earned and has to survive an app restart.
+function isWanderingReward(reward: PendingForegroundReward): boolean {
+  return reward.id.startsWith("foreground-");
+}
+
+function storedRewardFor(reward: PendingForegroundReward): StoredReward | null {
+  if (reward.preparedDrop || reward.preGrantedDrop) return null;
+  return { bugId: reward.bugId, id: reward.id, source: reward.source, starterBoostBonus: reward.starterBoostBonus };
+}
 
 type RequestTabBadges = {
   duel: number;
@@ -300,6 +317,9 @@ function AppContent() {
   const [duelFullscreen, setDuelFullscreen] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState("");
+  const [startupFailed, setStartupFailed] = useState(false);
+  const retryStartupRef = useRef<() => void>(() => undefined);
+  const handleBackRef = useRef<() => boolean>(() => false);
   const appState = useRef(AppState.currentState);
   const movementCheckInProgress = useRef(false);
   const versionCheckInProgress = useRef(false);
@@ -307,13 +327,21 @@ function AppContent() {
   const pendingForegroundRewardsRef = useRef<PendingForegroundReward[]>([]);
   const userRef = useRef<User | null>(null);
   const previousRankRef = useRef<{ uid: string; minPoints: number } | null>(null);
-  const queuedRankBugDexRewardsRef = useRef(new Set<string>());
+  const rankRewardsBusyRef = useRef(false);
   const previousBadgesRef = useRef<{ badges: string[]; uid: string } | null>(null);
   const queuedBadgeIdsRef = useRef(new Set<string>());
   const engagementSyncInProgress = useRef(new Set<string>());
   const notificationSettingsRef = useRef<NotificationSettings>(defaultNotificationSettings);
   const handledNotificationResponses = useRef(new Set<string>());
   const dailyLoginClaimedForUsers = useRef(new Set<string>());
+  const missedDailyLoginKeys = useRef(new Set<string>());
+  const [loginDay, setLoginDay] = useState(localDayId());
+  const [dailyLoginAttempt, setDailyLoginAttempt] = useState(0);
+  const rewardOwnerUidRef = useRef("");
+  const caughtRewardIdsRef = useRef(new Set<string>());
+  const grantingRewardIdsRef = useRef(new Set<string>());
+  const caughtRewardRetriesRef = useRef(0);
+  const pendingNotificationTargetRef = useRef<{ bugId?: string; duelId?: string; notificationId?: string; type?: string } | null>(null);
   const reportActionRewardQueuedDay = useRef("");
 
   useEffect(() => installWebUiSounds(), []);
@@ -412,6 +440,27 @@ function AppContent() {
   }, [user]);
 
   useEffect(() => {
+    if (!user) return;
+    if (rewardOwnerUidRef.current && rewardOwnerUidRef.current !== user.uid) {
+      activeForegroundRewardRef.current = null;
+      pendingForegroundRewardsRef.current = [];
+      setPendingForegroundRewards([]);
+    }
+    rewardOwnerUidRef.current = user.uid;
+    caughtRewardRetriesRef.current = 0;
+    pendingForegroundRewardsRef.current.forEach((reward) => void storeReward(user.uid, reward));
+    void restorePendingRewards(user.uid);
+    const target = pendingNotificationTargetRef.current;
+    pendingNotificationTargetRef.current = null;
+    if (target) void openNotificationTarget(target.type, target.bugId, target.notificationId, target.duelId);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const interval = setInterval(() => setLoginDay(localDayId()), 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     pendingForegroundRewardsRef.current = pendingForegroundRewards;
   }, [pendingForegroundRewards]);
 
@@ -428,7 +477,7 @@ function AppContent() {
       const claim = await getOwnDuelSeasonClaim(uid, seasonId).catch(() => null);
       if (!claim || !active) return;
       await AsyncStorage.setItem(seenKey, "1");
-      Alert.alert(
+      showAlert(
         "Duel Season afgelopen",
         `Je werd #${claim.rank}. Reward: ${claim.reward.label}. Iedereen begint deze maand weer op 1000 Duel rating.`
       );
@@ -447,15 +496,39 @@ function AppContent() {
     const previous = previousRankRef.current;
     if (previous?.uid === user.uid && currentTier.minPoints > previous.minPoints) {
       setRankUpTier(currentTier);
-      const tierIndex = userTiers.findIndex((tier) => tier.minPoints === currentTier.minPoints);
-      const rewardKey = `${user.uid}:${currentTier.minPoints}`;
-      if (tierIndex >= 3 && !queuedRankBugDexRewardsRef.current.has(rewardKey)) {
-        queuedRankBugDexRewardsRef.current.add(rewardKey);
-        void grantBugDexReward(user, "rank_up").then(showBugDexDrop).catch(() => undefined);
-      }
     }
     previousRankRef.current = { uid: user.uid, minPoints: currentTier.minPoints };
+    void grantRankRewards(user);
   }, [user?.totalPoints, user?.uid]);
+
+  // The last rewarded rank is kept on the device, so a reward that failed is given at the next points change or start.
+  async function grantRankRewards(appUser: User) {
+    if (rankRewardsBusyRef.current) return;
+    rankRewardsBusyRef.current = true;
+    const key = `bugbaas:rewarded-rank:${appUser.uid}`;
+    let points = appUser.totalPoints;
+    try {
+      const stored = await AsyncStorage.getItem(key);
+      const rewardedPoints = stored === null ? null : Number(stored);
+      do {
+        points = userRef.current?.uid === appUser.uid ? userRef.current.totalPoints : points;
+        if (rewardedPoints === null) {
+          await AsyncStorage.setItem(key, String(getTierForPoints(points).minPoints));
+          return;
+        }
+        for (const tier of userTiers.slice(3)) {
+          if (tier.minPoints <= rewardedPoints || tier.minPoints > points) continue;
+          const drop = await grantBugDexRewardOnce(appUser, "rank_up", `rank-up-${tier.minPoints}`);
+          await AsyncStorage.setItem(key, String(tier.minPoints));
+          if (drop && userRef.current?.uid === appUser.uid) showBugDexDrop(drop);
+        }
+      } while (userRef.current?.uid === appUser.uid && getTierForPoints(userRef.current.totalPoints).minPoints > getTierForPoints(points).minPoints);
+    } catch {
+      // Tried again at the next points change or start.
+    } finally {
+      rankRewardsBusyRef.current = false;
+    }
+  }
 
   const badgeNamesKey = (user?.badges ?? []).join("|");
 
@@ -539,22 +612,53 @@ function AppContent() {
   }, [notificationSettings]);
 
   useEffect(() => {
-    return subscribeAuth(async (nextUser) => {
-      try {
-        if (nextUser) {
-          const appUser = await ensureUserDocument(nextUser);
-          setUser(appUser);
-          scheduleEngagementSync(appUser);
-        } else {
-          setUser(null);
-        }
-      } catch (error) {
-        setAuthError(error instanceof Error ? error.message : "Authenticatie laden mislukt.");
+    let run = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeAuth((nextUser) => {
+      const currentRun = ++run;
+      let loading = false;
+      clearTimeout(retryTimer);
+      setStartupFailed(false);
+      if (!nextUser) {
         setUser(null);
-      } finally {
         setAuthLoading(false);
+        return;
       }
+      const loadUser = async () => {
+        if (loading) return;
+        loading = true;
+        clearTimeout(retryTimer);
+        try {
+          const appUser = await ensureUserDocument(nextUser);
+          if (currentRun !== run) return;
+          setUser(appUser);
+          setStartupFailed(false);
+          scheduleEngagementSync(appUser);
+        } catch {
+          // Still signed in, only the profile could not be loaded: keep trying instead of showing the login screen.
+          if (currentRun !== run || userRef.current?.uid === nextUser.uid) return;
+          setStartupFailed(true);
+          retryTimer = setTimeout(() => void loadUser(), startupRetryMs);
+        } finally {
+          loading = false;
+          if (currentRun === run) setAuthLoading(false);
+        }
+      };
+      retryStartupRef.current = () => void loadUser();
+      void loadUser();
     });
+    return () => {
+      run += 1;
+      clearTimeout(retryTimer);
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    // Registered once, before any screen: screens and minigames that add their own handler go first.
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => handleBackRef.current());
+    return () => subscription.remove();
   }, []);
 
   useEffect(() => {
@@ -598,7 +702,17 @@ function AppContent() {
       appState.current = nextState;
       if (nextState === "active") {
         const currentUser = userRef.current;
-        if (currentUser) recordUserActivity(currentUser);
+        if (currentUser) {
+          recordUserActivity(currentUser);
+          caughtRewardRetriesRef.current = 0;
+          void restorePendingRewards(currentUser.uid);
+        }
+        setLoginDay(localDayId());
+        if (missedDailyLoginKeys.current.size > 0) {
+          missedDailyLoginKeys.current.forEach((key) => dailyLoginClaimedForUsers.current.delete(key));
+          missedDailyLoginKeys.current.clear();
+          setDailyLoginAttempt((current) => current + 1);
+        }
         void checkMovementRadarBonuses();
         void checkForVersionUpdate();
       }
@@ -671,14 +785,15 @@ function AppContent() {
 
   useEffect(() => {
     if (!user || user.nameSet !== true || !helpGateChecked || helpVisible || changelogVersion || badgeUnlock || bugDexDrop || notification || splatBonusVisible || versionNotice) return;
-    if (dailyLoginClaimedForUsers.current.has(user.uid)) return;
-    dailyLoginClaimedForUsers.current.add(user.uid);
+    const loginKey = `${user.uid}:${loginDay}`;
+    if (dailyLoginClaimedForUsers.current.has(loginKey)) return;
+    dailyLoginClaimedForUsers.current.add(loginKey);
     void prepareDailyLoginBug(user).then((drop) => {
       if (drop) showBugDexDrop(drop);
     }).catch(() => {
-      dailyLoginClaimedForUsers.current.delete(user.uid);
+      dailyLoginClaimedForUsers.current.delete(loginKey);
     });
-  }, [badgeUnlock, bugDexDrop, changelogVersion, helpGateChecked, helpVisible, notification, splatBonusVisible, user?.nameSet, user?.uid, versionNotice]);
+  }, [dailyLoginAttempt, loginDay, badgeUnlock, bugDexDrop, changelogVersion, helpGateChecked, helpVisible, notification, splatBonusVisible, user?.nameSet, user?.uid, versionNotice]);
 
   useEffect(() => {
     if (!user) return () => undefined;
@@ -690,7 +805,7 @@ function AppContent() {
       }
       void showPhoneNotification(nextNotification).catch(() => undefined);
     });
-  }, [notificationSettings, user]);
+  }, [notificationSettings, user?.uid]);
 
   useEffect(() => {
     if (!user) {
@@ -716,7 +831,7 @@ function AppContent() {
       unsubscribeTrades();
       unsubscribeDuels();
     };
-  }, [user]);
+  }, [user?.uid]);
 
   useEffect(() => {
     function handleResponse(response: Notifications.NotificationResponse) {
@@ -726,6 +841,11 @@ function AppContent() {
       if (handledNotificationResponses.current.has(responseKey)) return;
       handledNotificationResponses.current.add(responseKey);
       void dismissPhoneNotification(request.identifier);
+      if (!userRef.current) {
+        // Opened from a notification while the app is still signing in: continue once the user is known.
+        pendingNotificationTargetRef.current = contentData;
+        return;
+      }
       void openNotificationTarget(contentData.type, contentData.bugId, contentData.notificationId, contentData.duelId);
     }
 
@@ -815,8 +935,7 @@ function AppContent() {
 
   async function refreshUser() {
     if (!user) return;
-    const synced = await syncEngagementPoints(user);
-    const updated = await getUserById(synced.uid);
+    const updated = await getUserById(user.uid);
     if (updated) setUser(updated);
   }
 
@@ -879,11 +998,63 @@ function AppContent() {
   }
 
   function queueForegroundReward(reward: PendingForegroundReward) {
-    setPendingForegroundRewards((queue) => {
-      const next = queue.length >= maxQueuedForegroundBugs ? queue : [...queue, reward];
-      pendingForegroundRewardsRef.current = next;
-      return next;
+    if (isWanderingReward(reward) && pendingForegroundRewardsRef.current.length >= maxQueuedForegroundBugs) return;
+    updateForegroundRewards((queue) => [...queue, reward]);
+    const uid = userRef.current?.uid;
+    if (uid && !isWanderingReward(reward)) void storeReward(uid, reward);
+  }
+
+  function updateForegroundRewards(update: (queue: PendingForegroundReward[]) => PendingForegroundReward[]) {
+    pendingForegroundRewardsRef.current = update(pendingForegroundRewardsRef.current);
+    setPendingForegroundRewards(pendingForegroundRewardsRef.current);
+  }
+
+  async function storeReward(uid: string, reward: PendingForegroundReward, caught = false) {
+    const stored = storedRewardFor(reward);
+    if (stored) await pendingRewardStore.save(uid, { ...stored, caught }).catch(() => undefined);
+  }
+
+  async function restorePendingRewards(uid: string) {
+    const stored = await pendingRewardStore.load(uid).catch(() => []);
+    if (userRef.current?.uid !== uid) return;
+    stored.filter((reward) => reward.caught).forEach((reward) => void grantCaughtReward(uid, reward));
+    const waiting = stored.flatMap((reward): PendingForegroundReward[] => {
+      const entry = entryByBugId(reward.bugId);
+      const known = pendingForegroundRewardsRef.current.some((item) => item.id === reward.id);
+      if (!entry || known || reward.caught || caughtRewardIdsRef.current.has(reward.id)) return [];
+      return [{ bugId: entry.id as BugArtId, entry, id: reward.id, source: reward.source as BugDexDropSource, starterBoostBonus: reward.starterBoostBonus }];
     });
+    if (waiting.length > 0) updateForegroundRewards((queue) => [...queue, ...waiting]);
+  }
+
+  async function grantCaughtReward(uid: string, reward: StoredReward) {
+    const currentUser = userRef.current;
+    if (currentUser?.uid !== uid || grantingRewardIdsRef.current.has(reward.id)) return;
+    grantingRewardIdsRef.current.add(reward.id);
+    try {
+      const drop = await rollSpecificBugDexDrop(currentUser, reward.bugId, reward.source as BugDexDropSource, 1, `caught-${reward.id}`);
+      await pendingRewardStore.remove(uid, reward.id).catch(() => undefined);
+      if (!drop || userRef.current?.uid !== uid) return;
+      presentBugDexDrop(drop);
+      if (!reward.starterBoostBonus) queueStarterBoostBugRoll(drop.source, userRef.current, bugDropEntryId(drop));
+    } catch (error) {
+      if (error instanceof BugDexRewardAlreadyClaimedError) {
+        await pendingRewardStore.remove(uid, reward.id).catch(() => undefined);
+        return;
+      }
+      // Still stored as caught: try again shortly, and otherwise the next time the app opens.
+      if (caughtRewardRetriesRef.current < maxCaughtRewardRetries) {
+        caughtRewardRetriesRef.current += 1;
+        setTimeout(() => void grantCaughtReward(uid, reward), caughtRewardRetryMs);
+      }
+    } finally {
+      grantingRewardIdsRef.current.delete(reward.id);
+    }
+  }
+
+  function offerDailyLoginBugAgain() {
+    const uid = userRef.current?.uid;
+    if (uid) missedDailyLoginKeys.current.add(`${uid}:${localDayId()}`);
   }
 
   function queueStarterBoostBugRoll(source: BugDexDropSource, appUser: User, excludeBugId?: string) {
@@ -894,7 +1065,8 @@ function AppContent() {
       bugId: entry.id as BugArtId,
       entry,
       id: `starter-boost-${source}-${entry.id}-${Date.now()}-${Math.random()}`,
-      source,
+      // Sources with one reward per day are already used up by the first bug, so book the bonus as a caught bug.
+      source: reportActionRewardSources.has(source) || source === "solo_campaign_clear" ? "bug_splat" : source,
       starterBoostBonus: true
     });
   }
@@ -974,16 +1146,6 @@ function AppContent() {
   async function showClaimedRadarBugs(bugIds: BugArtId[]) {
     const currentUser = userRef.current;
     if (!currentUser || bugIds.length === 0) return;
-    let nextUser = currentUser;
-    try {
-      const xpUser = await applyUserPoints(currentUser.uid, bugIds.length * movementRadarXpPerBug, 0);
-      if (xpUser) {
-        nextUser = xpUser;
-        setUser(xpUser);
-      }
-    } catch {
-      // Movement XP is additive; radar BugDex rewards should still be shown.
-    }
     for (const bugId of bugIds) {
       const entry = entryByBugId(bugId);
       if (!entry) continue;
@@ -993,6 +1155,12 @@ function AppContent() {
         id: `radar-${bugId}-${Date.now()}-${Math.random()}`,
         source: "bug_splat"
       });
+    }
+    try {
+      const xpUser = await applyUserPoints(currentUser.uid, bugIds.length * movementRadarXpPerBug, 0);
+      if (xpUser) setUser(xpUser);
+    } catch {
+      // Movement XP is additive; radar BugDex rewards should still be shown.
     }
     await dismissPresentedNotificationsForTarget({ type: "movement" }).catch(() => undefined);
   }
@@ -1033,11 +1201,9 @@ function AppContent() {
     const pendingReward = activeForegroundRewardRef.current?.bugId === bugId ? activeForegroundRewardRef.current : null;
     activeForegroundRewardRef.current = null;
     if (pendingReward) {
-      setPendingForegroundRewards((queue) => {
-        const next = queue.filter((reward) => reward.id !== pendingReward.id);
-        pendingForegroundRewardsRef.current = next;
-        return next;
-      });
+      caughtRewardIdsRef.current.add(pendingReward.id);
+      updateForegroundRewards((queue) => queue.filter((reward) => reward.id !== pendingReward.id));
+      await storeReward(user.uid, pendingReward, true);
     }
     let rewardUser = user;
     let splatMilestone = false;
@@ -1074,12 +1240,8 @@ function AppContent() {
           }
           return;
         }
-        const rewardDrop = await rollSpecificBugDexDrop(rewardUser, pendingReward.entry.id, pendingReward.source, 1);
-        if (rewardDrop?.updatedUser) setUser(rewardDrop.updatedUser);
-        if (rewardDrop) {
-          presentBugDexDrop(rewardDrop);
-          if (!pendingReward.starterBoostBonus) queueStarterBoostBugRoll(rewardDrop.source, rewardDrop.updatedUser ?? rewardUser, bugDropEntryId(rewardDrop));
-        }
+        const storedReward = storedRewardFor(pendingReward);
+        if (storedReward) await grantCaughtReward(rewardUser.uid, storedReward);
         return;
       }
       const caughtBugDrop = await rollSpecificBugDexDrop(rewardUser, bugId, "bug_splat", 1);
@@ -1090,6 +1252,7 @@ function AppContent() {
         queueRolledBugDexReward("bug_splat", rewardUser);
       }
     } catch {
+      if (pendingReward?.preparedDrop) offerDailyLoginBugAgain();
       // Foreground catch rewards should never interrupt normal app use.
     }
   }
@@ -1116,6 +1279,8 @@ function AppContent() {
     if (!currentUser || (estimatedKm <= 0 && (estimatedWeekKm ?? 0) <= 0)) return;
     const fitnessSyncerConnected = source === "fitness_syncer" || Boolean((await getFitnessSyncerStatus())?.connected);
     if (!canRegisterMovementSource(source, fitnessSyncerConnected)) return;
+    // FitnessSyncer counts days in UTC: just after local midnight its "today" is still yesterday.
+    if (source === "fitness_syncer" && new Date().toISOString().slice(0, 10) !== localDayId()) return;
     const updated = await syncMovementKilometers(currentUser, estimatedKm, estimatedWeekKm);
     setUser(updated);
     userRef.current = updated;
@@ -1190,14 +1355,17 @@ function AppContent() {
       }
       if (currentUser) {
         const result = await claimMovementRadarBonusesForApp(currentUser.uid, movementBoostForUser(currentUser)).catch(() => null);
-        if (result?.estimatedKm) await registerMovementKilometers(result.estimatedKm, result.estimatedWeekKm).catch(() => undefined);
         if (result?.bugIds.length) await showClaimedRadarBugs(result.bugIds);
+        if (result?.estimatedKm) await registerMovementKilometers(result.estimatedKm, result.estimatedWeekKm).catch(() => undefined);
       }
       return;
     }
     if (!bugId) return;
-    const bug = (await listBugs()).find((item) => item.id === bugId);
-    if (!bug) return;
+    const bug = await getBugById(bugId).catch(() => null);
+    if (!bug) {
+      showAlert("BugBaas", t("detail.reportMissing"));
+      return;
+    }
     setSelectedBug(bug);
     setRoute("detail");
   }
@@ -1229,6 +1397,14 @@ function AppContent() {
     setDuelFullscreen(false);
     setRoute(nextRoute);
   }
+
+  handleBackRef.current = () => {
+    if (!user || route === "home") return false;
+    if (route === "detail" || route === "new") setRoute("bugs");
+    else if (route === "userProfile") setRoute("leaderboard");
+    else setRoute("home");
+    return true;
+  };
 
   function showHelpTour() {
     setHelpVisible(true);
@@ -1274,14 +1450,35 @@ function AppContent() {
     );
   }
 
+  if (!user && startupFailed) {
+    return (
+      <View style={styles.webStage}>
+        <AppBackground />
+        <SafeAreaView style={styles.shell}>
+          <View style={styles.loadingScreen}>
+            <ActivityIndicator color="#15724f" size="large" />
+            <Text style={styles.startupTitle}>{t("startup.offlineTitle")}</Text>
+            <Text style={styles.startupBody}>{t("startup.offlineBody")}</Text>
+            <Pressable style={sharedStyles.button} onPress={() => retryStartupRef.current()}>
+              <Text style={sharedStyles.buttonText}>{t("startup.retry")}</Text>
+            </Pressable>
+            <Pressable style={sharedStyles.secondaryButton} onPress={() => void handleLogout()}>
+              <Text style={sharedStyles.secondaryButtonText}>{t("profile.logout")}</Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </View>
+    );
+  }
+
   if (!user) {
     return (
       <View style={styles.webStage}>
         <AppBackground />
-        <View style={[styles.fullScreen, styles.shell]}>
+        <KeyboardAvoidingView behavior="padding" style={[styles.fullScreen, styles.shell]}>
           <LoginScreen error={authError} loading={authLoading} onGoogleSubmit={handleGoogleLogin} onSubmit={handleLogin} />
           <VersionToast notice={versionNotice} onDismiss={() => setVersionNotice(null)} />
-        </View>
+        </KeyboardAvoidingView>
       </View>
     );
   }
@@ -1294,7 +1491,7 @@ function AppContent() {
       <AppBackground />
       <SafeAreaView style={[styles.shell, duelFullscreen && styles.gameShell]}>
         {!duelRouteActive && !realBugScanRouteActive && <WalkingBugsLayer onSplat={() => void handleBugSplat()} />}
-        <View style={styles.content}>
+        <KeyboardAvoidingView behavior="padding" style={styles.content}>
         {route === "home" && (
           <HomeScreen
             movementBoost={movementBoostForUser()}
@@ -1428,7 +1625,7 @@ function AppContent() {
             onShowHelp={showHelpTour}
           />
         )}
-        </View>
+        </KeyboardAvoidingView>
         {!(duelRouteActive && duelFullscreen) && <BottomNav activeRoute={route} badges={{ bugdex: requestTabBadges.trade, duel: requestTabBadges.duel }} onNavigate={navigateMain} />}
         {!duelRouteActive && <InAppNotificationToast notification={notification && !isRequestNotification(notification) ? notification : null} onClose={closeNotification} onOpen={openNotification} />}
         <ForegroundCatchBug
@@ -1443,11 +1640,9 @@ function AppContent() {
         }}
         onForcedBugMissed={(bugId) => {
           const missedReward = activeForegroundRewardRef.current?.bugId === bugId ? activeForegroundRewardRef.current : null;
-          setPendingForegroundRewards((queue) => {
-            const next = missedReward ? queue.filter((reward) => reward.id !== missedReward.id) : queue.filter((reward) => reward.bugId !== bugId);
-            pendingForegroundRewardsRef.current = next;
-            return next;
-          });
+          // Earned bugs stay stored and come back the next time the app opens.
+          updateForegroundRewards((queue) => missedReward ? queue.filter((reward) => reward.id !== missedReward.id) : queue.filter((reward) => reward.bugId !== bugId));
+          if (missedReward?.preparedDrop) offerDailyLoginBugAgain();
           activeForegroundRewardRef.current = null;
         }}
         />
@@ -1573,6 +1768,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flex: 1,
     justifyContent: "center"
+  },
+  startupTitle: {
+    color: "#102018",
+    fontSize: 20,
+    fontWeight: "900",
+    marginTop: 18
+  },
+  startupBody: {
+    color: "#4b5b51",
+    marginBottom: 18,
+    marginTop: 6,
+    paddingHorizontal: 32,
+    textAlign: "center"
   },
   changelogBackdrop: {
     ...StyleSheet.absoluteFillObject,

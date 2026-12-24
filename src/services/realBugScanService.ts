@@ -102,7 +102,7 @@ export async function submitRealBugScan(
     const fallbackRemainingScans = hasServerRemainingScans
       ? undefined
       : await getRemainingRealBugScans(user).catch(() => maxDailyRealBugScans);
-    const identified = parseRealBugIdentifyApiResponse(rawIdentification, fallbackRemainingScans);
+    const identified = parseRealBugIdentifyApiResponse(rawIdentification, fallbackRemainingScans, (bugId) => Boolean(entryByBugId(bugId)));
     let status: RealBugScanResponse["status"] = identified.status;
     let reward: RealBugScanResponse["reward"];
 

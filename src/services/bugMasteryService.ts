@@ -142,6 +142,8 @@ export function normalizeBugMastery(bugId: string, value: Partial<BugMastery> = 
     sourceTotals: sanitizeTotals(value.sourceTotals),
     updatedAt: value.updatedAt ?? now
   };
+  // Written by BugBaas 3.0; keep it when this version saves the bug.
+  if (value.battleWins) mastery.battleWins = value.battleWins;
   if (value.selectedSkillIds) mastery.selectedSkillIds = value.selectedSkillIds;
   if (value.lastXpAt) mastery.lastXpAt = value.lastXpAt;
   if (value.lastTradeId) mastery.lastTradeId = value.lastTradeId;
@@ -218,7 +220,7 @@ export async function copyBugMasteryForTrade(fromUser: Pick<User, "uid">, toUser
     const receiverMap = demoMastery.get(toUser.uid) ?? new Map<string, BugMastery>();
     const receiver = receiverMap.get(bugId) ?? normalizeBugMastery(bugId);
     if (receiver.lifetimeXp >= sender.lifetimeXp) return receiver;
-    const merged = normalizeBugMastery(bugId, { ...receiver, lifetimeXp: sender.lifetimeXp, lastXpAt: now, ...(tradeId ? { lastTradeId: tradeId } : {}) }, now);
+    const merged = normalizeBugMastery(bugId, { ...receiver, level: undefined, xp: undefined, unlockedSkillIds: undefined, lifetimeXp: sender.lifetimeXp, lastXpAt: now, ...(tradeId ? { lastTradeId: tradeId } : {}) }, now);
     receiverMap.set(bugId, merged);
     demoMastery.set(toUser.uid, receiverMap);
     return merged;
@@ -226,16 +228,18 @@ export async function copyBugMasteryForTrade(fromUser: Pick<User, "uid">, toUser
 
   const senderRef = doc(db, "users", fromUser.uid, "bugMastery", bugId);
   const receiverRef = doc(db, "users", toUser.uid, "bugMastery", bugId);
-  return runTransaction(db, async (transaction) => {
+  const mastery = await runTransaction(db, async (transaction) => {
     const [senderSnapshot, receiverSnapshot] = await Promise.all([transaction.get(senderRef), transaction.get(receiverRef)]);
     if (!senderSnapshot.exists()) return null;
     const sender = normalizeBugMastery(bugId, senderSnapshot.data() as Partial<BugMastery>, now);
     const receiver = normalizeBugMastery(bugId, receiverSnapshot.exists() ? receiverSnapshot.data() as Partial<BugMastery> : undefined, now);
     if (receiver.lifetimeXp >= sender.lifetimeXp) return receiver;
-    const merged = normalizeBugMastery(bugId, { ...receiver, lifetimeXp: sender.lifetimeXp, lastXpAt: now, ...(tradeId ? { lastTradeId: tradeId } : {}) }, now);
+    const merged = normalizeBugMastery(bugId, { ...receiver, level: undefined, xp: undefined, unlockedSkillIds: undefined, lifetimeXp: sender.lifetimeXp, lastXpAt: now, ...(tradeId ? { lastTradeId: tradeId } : {}) }, now);
     transaction.set(receiverRef, merged);
     return merged;
   });
+  clearBugMasteryCache(toUser.uid);
+  return mastery;
 }
 
 export async function awardBugMasteryXp(user: Pick<User, "uid">, bugId: string, amount: number, source: BugMasteryXpSource, eventId: string): Promise<BugMasteryAwardResult> {

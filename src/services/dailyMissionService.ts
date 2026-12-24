@@ -94,7 +94,7 @@ const dailyMissionTemplates: DailyMissionTemplate[] = [
     reward: "mission.rewardXp10",
     rewardSource: "daily_mission_bonus",
     rewardXp: dailyMissionXp,
-    progressFor: (_user, { bossProgress }) => bossProgress.dayCount
+    progressFor: (_user, { bossProgress }, day) => bossProgress.dayId === day ? bossProgress.dayCount : 0
   }
 ];
 
@@ -130,20 +130,20 @@ export function dailyMissionSetComplete(missions: DailyMission[]): boolean {
   return missions.length > 0 && missions.every((mission) => mission.progress >= mission.target);
 }
 
-export function dailyMissionBonusId(now = new Date()): string {
-  return `daily-bonus-${localDayId(now)}`;
+export function dailyMissionBonusId(missions: DailyMission[]): string {
+  return `daily-bonus-${missions[0]?.id.slice(-10) ?? localDayId()}`;
 }
 
-export async function isDailyMissionBonusClaimed(user: User): Promise<boolean> {
-  const bonusId = dailyMissionBonusId();
+export async function isDailyMissionBonusClaimed(user: User, missions: DailyMission[]): Promise<boolean> {
+  const bonusId = dailyMissionBonusId(missions);
   if (!isFirebaseConfigured) return demoDailyClaims.has(`${user.uid}:${bonusId}`);
   return (await getDoc(doc(db, "users", user.uid, "dailyMissionClaims", bonusId))).exists();
 }
 
 export async function claimDailyMissionReward(user: User, mission: DailyMission): Promise<{ drop: BugDexDropResult; user: User } | null> {
-  if (mission.progress < mission.target) return null;
-  const now = new Date().toISOString();
   const day = localDayId();
+  if (mission.progress < mission.target || !mission.id.endsWith(day)) return null;
+  const now = new Date().toISOString();
   const claimKey = `${user.uid}:${mission.id}`;
 
   if (!isFirebaseConfigured) {
@@ -193,9 +193,10 @@ export async function claimDailyMissionReward(user: User, mission: DailyMission)
 
 export async function claimDailyMissionBonusWithReward(user: User, missions: DailyMission[]): Promise<{ drop: BugDexDropResult; user: User } | null> {
   if (!dailyMissionSetComplete(missions)) return null;
-  const bonusId = dailyMissionBonusId();
+  const bonusId = dailyMissionBonusId(missions);
   const now = new Date().toISOString();
   const day = localDayId();
+  if (!bonusId.endsWith(day)) return null;
   const claimKey = `${user.uid}:${bonusId}`;
 
   if (!isFirebaseConfigured) {
@@ -209,7 +210,7 @@ export async function claimDailyMissionBonusWithReward(user: User, missions: Dai
   const claimRef = doc(db, "users", user.uid, "dailyMissionClaims", bonusId);
   const rewardEntry = pickBugDexRewardEntry(user, "daily_mission_bonus");
   const rewardRef = doc(db, "users", user.uid, "bugdex", rewardEntry.id);
-  return runTransaction(db, async (transaction) => {
+  const result = await runTransaction(db, async (transaction) => {
     const claimSnapshot = await transaction.get(claimRef);
     const rewardSnapshot = await transaction.get(rewardRef);
     if (claimSnapshot.exists()) return null;
@@ -230,8 +231,10 @@ export async function claimDailyMissionBonusWithReward(user: User, missions: Dai
       rewardType: "bug",
       rewardXp: 0
     });
-    return { drop: { rewardType: "bug", entry: rewardEntry, item, isNew: !existingReward, source: "daily_mission_bonus" }, user };
+    return { drop: { rewardType: "bug" as const, entry: rewardEntry, item, isNew: !existingReward, source: "daily_mission_bonus" as const }, user };
   });
+  if (result) clearBugDexInventoryCache(user.uid);
+  return result;
 }
 
 function isUserDuel(duel: BugSmashDuel, user: User): boolean {

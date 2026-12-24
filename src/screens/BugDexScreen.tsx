@@ -7,9 +7,9 @@ import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { BugDexUnlockModal } from "../components/BugDexUnlockModal";
 import { MythicRarityFrame } from "../components/MythicRarityFrame";
 import { TradeAnimationModal } from "../components/TradeAnimationModal";
-import { BugDexDropResult, DailyUpgradeUsage, bugDexInventoryMap, combineBugDexDuplicates, combineDifferentBugDexUpgrade, combineRequiredCount, differentUpgradeRequiredCount, entryByBugId, getDailyUpgradeUsage, listBugDexInventory, listBugDexUnlocks } from "../services/bugDexService";
+import { BugDexDropResult, DailyUpgradeUsage, bugDexInventoryMap, clearBugDexInventoryCache, combineBugDexDuplicates, combineDifferentBugDexUpgrade, combineRequiredCount, differentUpgradeRequiredCount, entryByBugId, getDailyUpgradeUsage, listBugDexInventory, listBugDexUnlocks } from "../services/bugDexService";
 import { allBugDexSetId, bugDexSetById, bugDexSets } from "../services/bugDexSetService";
-import { bugMasteryLevelCap, bugMasteryNextUnlockLevel, bugMasterySessionSkill, bugMasterySkills, bugMasteryUnlockedSkills, bugMasteryXpForNextLevel, copyBugMasteryForTrade, listBugMastery, normalizeBugMastery } from "../services/bugMasteryService";
+import { bugMasteryLevelCap, bugMasteryNextUnlockLevel, bugMasterySessionSkill, bugMasterySkills, bugMasteryUnlockedSkills, bugMasteryXpForNextLevel, clearBugMasteryCache, copyBugMasteryForTrade, listBugMastery, normalizeBugMastery } from "../services/bugMasteryService";
 import { activeBugSquadBonusList, maxActiveBugSquadSize, sanitizeActiveBugSquad, BugSquadBonusCategory } from "../services/bugSquadService";
 import { bugDexEntryName, bugDexEntryNote, bugDexEntryTitle, rarityLabel, useI18n } from "../services/i18n";
 import { notifyTradeAccepted, notifyTradeRequest } from "../services/notificationService";
@@ -17,6 +17,7 @@ import { bugDexEntries, BugDexEntry, BugDexRarity, getTierForPoints, userTiers }
 import { cancelTradeRequest, createTradeRequest, listTradeRequests, markTradeRequesterSeen, respondToTradeRequest } from "../services/tradeService";
 import { listUsersLight, updateUserBugSquad } from "../services/userService";
 import { BugDexInventoryItem, BugDexUnlock, BugMastery, BugMasterySkill, TradeRequest, User } from "../types";
+import { showAlert } from "../services/appAlert";
 import { sharedStyles } from "./sharedStyles";
 
 type Props = {
@@ -320,6 +321,10 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
     );
     if (!acceptedOwnTrade || completedTrade) return;
     setCompletedTrade(acceptedOwnTrade);
+    // A colleague changed this inventory by accepting, so the copy kept on this device is out of date.
+    clearBugDexInventoryCache(user.uid);
+    clearBugMasteryCache(user.uid);
+    void Promise.all([refreshInventory(), refreshMastery()]).catch(() => undefined);
   }, [closedCompletedTradeIds, closedCompletedTradeIdsLoaded, completedTrade, trades, user.uid]);
 
   useEffect(() => {
@@ -733,7 +738,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
     setRecipientUnlocksLoaded(Boolean(cachedUnlocks));
     if (!recipient) return;
     const [freshInventory, freshMastery, freshUnlocks] = await Promise.all([
-      listBugDexInventory(recipient),
+      listBugDexInventory(recipient, { force: true }),
       listBugMastery(recipient).catch(() => []),
       listBugDexUnlocks(recipient).catch(() => [])
     ]);
@@ -786,7 +791,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
     } catch (error) {
       const message = error instanceof Error ? error.message : t("bugdex.tradeProcessFailed");
       setTradeError(message);
-      Alert.alert(t("bugdex.trade"), serviceErrorText(message));
+      showAlert(t("bugdex.trade"), serviceErrorText(message));
     } finally {
       setTradeBusy("");
     }

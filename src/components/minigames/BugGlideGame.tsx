@@ -6,6 +6,7 @@ import { playBugSound } from "../../services/soundService";
 import { ArcadeRunResult, User } from "../../types";
 import { BugArtImage } from "../BugArtImage";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
+import { GameClock } from "./gameClock";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
 type State = "ready" | "result" | "running";
@@ -74,6 +75,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   const windUntilRef = useRef(0);
   const tapPulseIdRef = useRef(0);
   const lastTapSoundAtRef = useRef(0);
+  const clockRef = useRef(new GameClock());
   const seedRef = useRef(createArcadeSeed("bug_glide", user.uid));
   const statsRef = useRef({ hits: 0, pickups: 0, startAt: 0 });
   const finishedRef = useRef(false);
@@ -100,7 +102,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     const startingHearts = 3 + squadAssist.bugGlide.extraHeart;
     finishedRef.current = false;
     seedRef.current = seed ?? createArcadeSeed("bug_glide", `${user.uid}:${Date.now()}`);
-    statsRef.current = { hits: 0, pickups: 0, startAt: Date.now() };
+    statsRef.current = { hits: 0, pickups: 0, startAt: clockRef.current.restart() };
     entitiesRef.current = [];
     heartsRef.current = startingHearts;
     scoreRef.current = 0;
@@ -130,7 +132,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   }
 
   function tick() {
-    const now = Date.now();
+    const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
     if (shieldUntilRef.current > 0 && now >= shieldUntilRef.current) {
       shieldUntilRef.current = 0;
@@ -192,7 +194,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     vxRef.current = clamp(vxRef.current + distanceFromBug * horizontalImpulse, -maxHorizontalSpeed, maxHorizontalSpeed);
     vyRef.current = clamp(Math.min(vyRef.current, 0) + lift, -maxVerticalSpeed, maxVerticalSpeed);
     const id = `tap-${tapPulseIdRef.current++}`;
-    const now = Date.now();
+    const now = clockRef.current.now();
     if (now - lastTapSoundAtRef.current > 90) {
       lastTapSoundAtRef.current = now;
       playBugSound("arcade_tap");
@@ -324,7 +326,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   function finish() {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    const elapsed = Math.max(0, Date.now() - statsRef.current.startAt);
+    const elapsed = Math.max(0, clockRef.current.now() - statsRef.current.startAt);
     const resultDurationMs = Math.min(90000, elapsed);
     const finalScore = Math.max(0, Math.round(scoreRef.current) + Math.round(elapsed / 1000) * 2 + statsRef.current.pickups * 18 + maxStreakRef.current * 9 + heartsRef.current * 35 - statsRef.current.hits * 45);
     playBugSound("arcade_finish");

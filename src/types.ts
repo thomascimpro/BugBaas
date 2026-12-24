@@ -186,6 +186,7 @@ export type BugMastery = {
   activeUses: number;
   duelUses: number;
   soloUses: number;
+  battleWins?: number;
   walkedKm: number;
   lastXpAt?: string;
   lastTradeId?: string;

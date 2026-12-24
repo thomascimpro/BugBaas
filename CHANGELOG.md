@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0
+
+- BugBaas Klassiek is terug: de vertrouwde 2.x-versie met dezelfde accounts, punten, BugDex en ranglijst.
+- Beloningen en scores gaan niet meer verloren bij een slechte verbinding, en meldingen openen, wijzigen en verwijderen werkt weer.
+- Duels, ruilen, missies en de radar tellen eerlijker, en de app gebruikt veel minder data.
+- Bugs die alleen in 3.0 bestaan blijven bewaard op je account, maar zijn in deze versie niet zichtbaar.
+
 ## 2.10.19
 
 - BugScan verstuurt tot 2048 px met hogere JPEG-kwaliteit en gebruikt twee veilige fallbackstappen om onder Vercels requestlimiet te blijven.

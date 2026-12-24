@@ -4,7 +4,8 @@ import { Platform } from "react-native";
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc, updateDoc } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { AppNotification, BugComment, BugReport, NotificationSettings, NotificationType, User } from "../types";
-import { listUsersLight, updateUserNotificationPushToken } from "./userService";
+import { isPublicOrganization } from "./organizationService";
+import { listOrganizationUsers, listUsersLight, updateUserNotificationPushToken } from "./userService";
 
 export const defaultNotificationSettings: NotificationSettings = {
   trade: true,
@@ -251,7 +252,8 @@ async function notifyRecipients(
 }
 
 export async function notifyNewBug(bug: BugReport, actor: User): Promise<void> {
-  const users = await listUsersLight();
+  // The title of an organization report must only reach members of that organization.
+  const users = isPublicOrganization(bug.organizationId) ? await listUsersLight() : await listOrganizationUsers(bug.organizationId as string);
   const reportType = bug.reportType ?? "bug";
   const title = reportType === "bug" ? "Nieuwe bug" : reportType === "tip" ? "Nieuwe tip" : reportType === "workaround" ? "Nieuwe trick" : "Nieuw idee";
   await notifyRecipients(users, actor, "new_bug", {

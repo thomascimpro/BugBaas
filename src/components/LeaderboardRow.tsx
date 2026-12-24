@@ -60,7 +60,7 @@ export function LeaderboardRow({ index, lastCatch, metricLabel, metricValue, use
           <Text adjustsFontSizeToFit ellipsizeMode="tail" minimumFontScale={0.82} numberOfLines={1} style={styles.name}>{user.displayName}</Text>
           <Text ellipsizeMode="tail" numberOfLines={1} style={[styles.status, medal && { backgroundColor: medal.pill, color: medal.pillText }]}>{status}</Text>
         </View>
-        <Text style={styles.subMeta}>{t("leader.bugDex", { caught: user.bugDexCount ?? 0, total: bugDexEntries.length })}</Text>
+        <Text style={styles.subMeta}>{t("leader.bugDex", { caught: Math.min(user.bugDexCount ?? 0, bugDexEntries.length), total: bugDexEntries.length })}</Text>
         <View style={styles.lastCatchRow}>
           {lastCatch && lastCatchEntry ? (
             <>

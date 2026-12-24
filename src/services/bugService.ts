@@ -1,11 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, where, writeBatch } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "../firebase";
 import { BugComment, BugReport, BugStatus, NewBugInput, ReportType, User } from "../types";
-import { defaultOrganizationId, defaultOrganizationName, isPublicOrganization, organizationIdsForUser, organizationNamesForUser } from "./organizationService";
+import { defaultOrganizationId, defaultOrganizationName, isPermissionDeniedError, isPublicOrganization, organizationIdsForUser, organizationNamesForUser } from "./organizationService";
 import { badgesForUser, titleForPoints } from "./pointsService";
 import { starterBoostedXp } from "./starterBoostService";
-import { applyUserPoints, commentPointValue, syncEngagementPoints, upvoteGivenPointValue } from "./userService";
+import { applyUserPoints, commentPointValue, upvoteGivenPointValue } from "./userService";
 
 const demoBugs: BugReport[] = [];
 const demoComments: BugComment[] = [];
@@ -236,31 +236,61 @@ export async function listBugs(status?: BugStatus): Promise<BugReport[]> {
   return visibleBugs;
 }
 
+export async function getBugById(bugId: string): Promise<BugReport | null> {
+  if (!isFirebaseConfigured) return (await filterBugsForCurrentUser(demoBugs)).find((bug) => bug.id === bugId) ?? null;
+  for (const collectionName of ["bugs", "organizationBugs"] as const) {
+    const snapshot = await getDoc(doc(db, collectionName, bugId)).catch((error) => {
+      if (isPermissionDeniedError(error)) return null;
+      throw error;
+    });
+    if (!snapshot?.exists()) continue;
+    const bug = normalizeBug({ ...(snapshot.data() as BugReport), collectionName }, snapshot.id);
+    return (await filterBugsForCurrentUser([bug], await currentUserBugVisibility()))[0] ?? null;
+  }
+  return null;
+}
+
 export async function updateBugStatus(bug: BugReport, status: BugStatus): Promise<BugReport> {
   const current = normalizeBug(bug);
   clearStoredBugListCache();
-  if (current.status === "Gefixt" && status !== "Gefixt") {
+  if (current.status === "Gefixt") {
     throw new Error("Deze melding is al gefixt.");
   }
-  const fixPointDelta = status === "Gefixt" && current.status !== "Gefixt"
-    ? 10
-    : 0;
-  const nextPoints = Math.max(0, current.points + fixPointDelta);
-  const updated = { ...current, status, points: nextPoints, updatedAt: new Date().toISOString() };
-  await applyUserPoints(current.reporterId, nextPoints - current.points, 0);
 
   if (!isFirebaseConfigured) {
+    const updated = bugWithStatus(current, status);
+    await applyUserPoints(current.reporterId, updated.points - current.points, 0);
     const index = demoBugs.findIndex((item) => item.id === current.id);
     if (index >= 0) demoBugs[index] = updated;
     return updated;
   }
 
-  await updateDoc(doc(db, bugCollectionName(current), current.id), {
-    status: updated.status,
-    points: updated.points,
-    updatedAt: updated.updatedAt
+  if (auth.currentUser?.uid !== current.reporterId) throw new Error("Alleen je eigen app mag je eigen punten aanpassen.");
+  const bugRef = doc(db, bugCollectionName(current), current.id);
+  const userRef = doc(db, "users", current.reporterId);
+  return runTransaction(db, async (transaction) => {
+    const [bugSnapshot, userSnapshot] = await Promise.all([transaction.get(bugRef), transaction.get(userRef)]);
+    if (!bugSnapshot.exists()) throw new Error("Melding niet gevonden.");
+    if (!userSnapshot.exists()) throw new Error("Gebruiker niet gevonden.");
+    const fresh = normalizeBug({ ...(bugSnapshot.data() as BugReport), collectionName: current.collectionName }, bugSnapshot.id);
+    if (fresh.status === "Gefixt") throw new Error("Deze melding is al gefixt.");
+    const updated = bugWithStatus(fresh, status);
+    const pointsDelta = updated.points - fresh.points;
+    transaction.update(bugRef, { points: updated.points, status: updated.status, updatedAt: updated.updatedAt });
+    if (pointsDelta > 0) transaction.update(userRef, userUpdateWithPoints(userSnapshot.data() as User, pointsDelta));
+    return updated;
   });
-  return updated;
+}
+
+function userUpdateWithPoints(user: User, pointsDelta: number, counters: Partial<User> = {}): Partial<User> {
+  const totalPoints = Math.max(0, user.totalPoints + starterBoostedXp(user, pointsDelta));
+  const updated = { ...user, ...counters, title: titleForPoints(totalPoints), totalPoints };
+  return { ...counters, badges: badgesForUser(updated), title: updated.title, totalPoints };
+}
+
+function bugWithStatus(bug: BugReport, status: BugStatus): BugReport {
+  const fixPoints = status === "Gefixt" ? 10 : 0;
+  return { ...bug, status, points: Math.max(0, bug.points + fixPoints), updatedAt: new Date().toISOString() };
 }
 
 export async function updateOwnBug(
@@ -358,9 +388,11 @@ export async function toggleBugUpvote(bug: BugReport, user: User): Promise<BugRe
   }
 
   const bugRef = doc(db, bugCollectionName(current), current.id);
-  const nextBug = await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(bugRef);
+  const userRef = doc(db, "users", user.uid);
+  return runTransaction(db, async (transaction) => {
+    const [snapshot, userSnapshot] = await Promise.all([transaction.get(bugRef), transaction.get(userRef)]);
     if (!snapshot.exists()) throw new Error("Bug niet gevonden.");
+    if (!userSnapshot.exists()) throw new Error("Gebruiker niet gevonden.");
     const fresh = normalizeBug(snapshot.data() as BugReport, snapshot.id);
     if (fresh.reporterId === user.uid) throw new Error("Je kunt je eigen bug niet upvoten.");
     const voted = fresh.upvoteUserIds.includes(user.uid);
@@ -378,10 +410,12 @@ export async function toggleBugUpvote(bug: BugReport, user: User): Promise<BugRe
       upvoteCount: next.upvoteCount,
       updatedAt: next.updatedAt
     });
+    const currentUser = userSnapshot.data() as User;
+    const previousGiven = currentUser.upvoteGivenPointCount ?? 0;
+    const upvoteGivenPointCount = Math.max(0, previousGiven + (voted ? -1 : 1));
+    transaction.update(userRef, userUpdateWithPoints(currentUser, (upvoteGivenPointCount - previousGiven) * upvoteGivenPointValue, { upvoteGivenPointCount }));
     return next;
   });
-  await syncEngagementPoints(user);
-  return nextBug;
 }
 
 export async function deleteOwnBug(bug: BugReport, user: User): Promise<void> {
@@ -473,7 +507,13 @@ export async function addBugComment(bug: BugReport, user: User, text: string, re
 
   const ref = doc(collection(db, bugCollectionName(current), current.id, "comments"));
   const comment = { ...baseComment, id: ref.id };
-  await setDoc(ref, comment);
-  await syncEngagementPoints(user);
+  const userRef = doc(db, "users", user.uid);
+  await runTransaction(db, async (transaction) => {
+    const userSnapshot = await transaction.get(userRef);
+    if (!userSnapshot.exists()) throw new Error("Gebruiker niet gevonden.");
+    const currentUser = userSnapshot.data() as User;
+    transaction.set(ref, comment);
+    transaction.update(userRef, userUpdateWithPoints(currentUser, commentPointValue, { commentPointCount: (currentUser.commentPointCount ?? 0) + 1 }));
+  });
   return comment;
 }
