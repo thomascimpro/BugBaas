@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.0
+
+- Bugs in je BugDex hebben diepte: open er een en draai hem rond met je vinger.
+- De navigatie is vloeiender: schermen draaien in 3D binnen vanaf de kant waar ze liggen en een blad glijdt mee met de gekozen tab.
+- Je tuin leeft: sneeuw, bloesem, stuifmeel of blad per seizoen, en ochtend, dag, avond of nacht achter je naam.
+- Knoppen en kaarten kantelen onder je vinger, balken groeien en je tier-bug springt als je hem aantikt.
+- Beloningen worden feestelijker naarmate de bug zeldzamer is; meerdere achter elkaar gaan juist sneller.
+- Na een bugmelding ben je na 2,5 seconde verder in plaats van na 8.
+- Nieuw bij Instellingen: Rustige tuin zet doorlopende beweging uit, en op Android kun je trillen uitzetten. De app volgt ook de telefooninstelling voor minder beweging.
+- Het taalmenu op Home verdwijnt niet meer achter de tegels en de webversie schuift niet meer opzij.
+- Opgelost: op Android 14 en hoger vroeg de app zonder Health Connect-toestemming elke seconde opnieuw om die toestemming, zonder dat je een vraag zag. Je krijgt de vraag nu een keer echt te zien.
+- Spelregels, punten en duels zijn niet veranderd.
+
 ## 3.1.0
 
 - BugBaas Klassiek is terug: de vertrouwde 2.x-versie met dezelfde accounts, punten, BugDex en ranglijst.

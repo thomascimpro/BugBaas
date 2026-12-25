@@ -19,7 +19,7 @@ export function BugArtImage({ bugId, size = 56, opacity = 1, style, fallbackVari
   return (
     <View style={[styles.wrap, { height: size, opacity, width: size }, style]}>
       {source ? (
-        <Image accessibilityLabel={bugId ? `${bugId} bug art` : "bug art"} resizeMode="contain" source={source} style={styles.image} />
+        <Image accessible={false} importantForAccessibility="no" resizeMode="contain" source={source} style={styles.image} />
       ) : (
         <InsectIllustration size={size} variant={fallbackVariant} evolutionLevel={fallbackLevel} />
       )}

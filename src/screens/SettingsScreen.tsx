@@ -1,11 +1,13 @@
 import React from "react";
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable, SlideSwitch } from "../components/motion";
 import { fitnessSyncerCallbackUrl, fitnessSyncerSetupKeys, fitnessSyncerSetupUrl } from "../services/fitnessSyncerLinks";
 import { MovementSyncSource } from "../services/movementSyncSource";
 import { clearFitnessSyncerCredentials, disconnectFitnessSyncer, FitnessSyncerStatus, getFitnessSyncerStatus, saveFitnessSyncerCredentials, startFitnessSyncerConnection, syncFitnessSyncerActivities } from "../services/fitnessSyncerService";
 import { canStartFitnessSyncerConnection, fitnessSyncerCredentialAction } from "../services/fitnessSyncerUiPolicy";
 import { useI18n } from "../services/i18n";
 import { NotificationSettings, NotificationType } from "../types";
+import { setCalmGarden, setHaptics, useFeelPreferences } from "../services/feelPreferences";
 import { sharedStyles } from "./sharedStyles";
 
 const options: { type: NotificationType; titleKey: string; bodyKey: string }[] = [
@@ -126,6 +128,9 @@ export function SettingsScreen({ settings, onBack, onChange, onHealthPermissionO
       setFitnessBusy(false);
     }
   }
+  const feel = useFeelPreferences();
+  const calm = feel.calmGarden || feel.reducedMotion;
+
   function toggle(type: NotificationType) {
     onChange({ ...settings, [type]: !settings[type] });
   }
@@ -148,17 +153,34 @@ export function SettingsScreen({ settings, onBack, onChange, onHealthPermissionO
         {options.map((option) => {
           const enabled = settings[option.type];
           return (
-            <Pressable key={option.type} style={styles.row} onPress={() => toggle(option.type)}>
+            <Pressable key={option.type} accessibilityLabel={t(option.titleKey)} accessibilityRole="switch" accessibilityState={{ checked: enabled }} style={styles.row} onPress={() => toggle(option.type)}>
               <View style={styles.copy}>
                 <Text style={styles.rowTitle}>{t(option.titleKey)}</Text>
                 <Text style={styles.rowBody}>{t(option.bodyKey)}</Text>
               </View>
-              <View style={[styles.toggle, enabled && styles.toggleOn]}>
-                <View style={[styles.knob, enabled && styles.knobOn]} />
-              </View>
+              <SlideSwitch on={enabled} />
             </Pressable>
           );
         })}
+      </View>
+      <Text style={[sharedStyles.subtitle, styles.feelTitle]}>{t("settings.feel")}</Text>
+      <View style={styles.list}>
+        <Pressable accessibilityLabel={t("settings.calmTitle")} accessibilityRole="switch" accessibilityState={{ checked: calm, disabled: feel.reducedMotion }} disabled={feel.reducedMotion} style={styles.row} onPress={() => setCalmGarden(!feel.calmGarden)}>
+          <View style={styles.copy}>
+            <Text style={styles.rowTitle}>{t("settings.calmTitle")}</Text>
+            <Text style={styles.rowBody}>{t(feel.reducedMotion ? "settings.calmPhone" : "settings.calmBody")}</Text>
+          </View>
+          <SlideSwitch on={calm} />
+        </Pressable>
+        {Platform.OS === "android" && (
+          <Pressable accessibilityLabel={t("settings.hapticsTitle")} accessibilityRole="switch" accessibilityState={{ checked: feel.haptics }} style={styles.row} onPress={() => setHaptics(!feel.haptics)}>
+            <View style={styles.copy}>
+              <Text style={styles.rowTitle}>{t("settings.hapticsTitle")}</Text>
+              <Text style={styles.rowBody}>{t("settings.hapticsBody")}</Text>
+            </View>
+            <SlideSwitch on={feel.haptics} />
+          </Pressable>
+        )}
       </View>
       <Pressable style={styles.helpButton} onPress={onShowHelp}>
         <Text style={styles.helpButtonText}>{t("settings.help")}</Text>
@@ -335,24 +357,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginTop: 2
   },
-  toggle: {
-    backgroundColor: "#c6d3cc",
-    borderRadius: 8,
-    height: 30,
-    justifyContent: "center",
-    paddingHorizontal: 3,
-    width: 54
-  },
-  toggleOn: {
-    backgroundColor: "#15724f"
-  },
-  knob: {
-    backgroundColor: "#ffffff",
-    borderRadius: 8,
-    height: 24,
-    width: 24
-  },
-  knobOn: {
-    alignSelf: "flex-end"
+  feelTitle: {
+    marginTop: 18
   }
 });

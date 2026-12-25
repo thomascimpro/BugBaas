@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, SlideToast } from "./motion";
 import { useI18n } from "../services/i18n";
 import { AppNotification } from "../types";
 
@@ -11,22 +12,22 @@ type Props = {
 
 export function InAppNotificationToast({ notification, onClose, onOpen }: Props) {
   const { t, tr } = useI18n();
-  if (!notification) return null;
-
   return (
-    <View style={styles.wrap}>
-      <Pressable style={styles.card} onPress={() => onOpen?.(notification)}>
+    <SlideToast item={notification} style={styles.wrap}>
+      {(shown) => (
+      <Pressable style={styles.card} onPress={() => onOpen?.(shown)}>
         <View style={styles.textWrap}>
-          <Text style={styles.title}>{tr(notification.title)}</Text>
+          <Text style={styles.title}>{tr(shown.title)}</Text>
           <Text numberOfLines={2} style={styles.body}>
-            {tr(notification.body)}
+            {tr(shown.body)}
           </Text>
         </View>
         <Pressable accessibilityLabel={t("a11y.closeNotification")} style={styles.closeButton} onPress={onClose}>
           <Text style={styles.closeText}>X</Text>
         </Pressable>
       </Pressable>
-    </View>
+      )}
+    </SlideToast>
   );
 }
 

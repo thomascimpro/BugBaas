@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Image, Modal, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from "react-native";
+import { Alert, Image, Modal, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from "react-native";
+import { MotionPressable as Pressable, Float3D, Gleam, ProgressFill } from "../components/motion";
+import { Bug3D } from "../components/Bug3D";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugJarArt } from "../components/BugJarArt";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
@@ -907,15 +909,16 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
 
       {dexCards.length ? (
         <View style={styles.grid}>
-          {dexCards.map(({ entry, index, inventoryItem, unlockItem }) => {
+          {dexCards.map(({ entry, index, inventoryItem, unlockItem }, position) => {
             const color = rarityColors[entry.rarity];
             const owned = Boolean(inventoryItem);
             const everHad = !owned && Boolean(unlockItem);
             const revealed = owned || everHad;
             const isMythic = owned && entry.rarity === "Mythisch";
             const mastery = masteryForEntry(entry);
+            const Card = revealed ? Pressable : View;
             return (
-              <Pressable key={entry.id} disabled={!revealed} style={[styles.card, !revealed && styles.lockedCard, everHad && styles.everHadCard, isMythic && styles.mythicCard, { borderColor: revealed ? color : "#cbd8d1" }]} onPress={() => setSelectedBugId(entry.id)}>
+              <Card key={entry.id} {...(revealed ? { enterIndex: position, onPress: () => setSelectedBugId(entry.id) } : {})} style={[styles.card, !revealed && styles.lockedCard, everHad && styles.everHadCard, isMythic && styles.mythicCard, { borderColor: revealed ? color : "#cbd8d1" }]}>
                 <View style={styles.cardTop}>
                   <View style={[styles.numberPill, { backgroundColor: revealed ? color : "#87958e" }]}>
                     <Text style={styles.numberText}>{String(index + 1).padStart(2, "0")}</Text>
@@ -944,7 +947,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                 ) : (
                   <Text style={[styles.note, styles.lockedText]}>{t("bugdex.findHint")}</Text>
                 )}
-              </Pressable>
+              </Card>
             );
           })}
         </View>
@@ -966,7 +969,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
         </View>
         {headerEntry ? (
           <View style={styles.headerBugWrap}>
-            <BugArtImage bugId={headerEntry.id} size={84} />
+            <Float3D key={headerEntry.id}><BugArtImage bugId={headerEntry.id} size={84} /></Float3D>
           </View>
         ) : (
           <View style={styles.headerEmptyIcon}>
@@ -1023,7 +1026,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                             </View>
                             <Text style={styles.squadMasteryMeta} numberOfLines={1}>{masteryCardMeta(entry)}</Text>
                             <View style={styles.squadMasteryTrack}>
-                              <View style={[styles.squadMasteryFill, { backgroundColor: rarityColors[entry.rarity], width: `${masteryProgress(entry, mastery)}%` }]} />
+                              <ProgressFill percent={masteryProgress(entry, mastery)} style={[styles.squadMasteryFill, { backgroundColor: rarityColors[entry.rarity] }]} />
                             </View>
                           </View>
                         )}
@@ -1377,7 +1380,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
       </View>
 
       <View style={styles.progressTrack}>
-        <View style={[styles.progressFill, { width: `${progress}%` }]} />
+        <ProgressFill percent={progress} style={styles.progressFill} />
       </View>
 
       <View style={styles.summaryRow}>
@@ -1432,11 +1435,12 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                   {entry.rarity === "Mythisch" ? (
                     <>
                       <MythicRarityFrame size={136} style={styles.modalMythicFrame} />
-                      <BugArtImage bugId={entry.id} size={116} />
+                      <Bug3D bugId={entry.id} size={116} />
                     </>
                   ) : (
-                    <BugArtImage bugId={entry.id} size={124} />
+                    <Bug3D bugId={entry.id} size={124} />
                   )}
+                  {["Episch", "Legendarisch", "Mythisch"].includes(entry.rarity) && <Gleam />}
                 </View>
                 <View style={styles.modalTitleBlock}>
                   <Text style={styles.modalName}>{bugDexEntryName(entry, t)}</Text>
@@ -1455,7 +1459,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                   <Text style={styles.masteryXp}>{xpNeeded > 0 ? t("bugdex.mastery.xp", { current: mastery.xp, total: xpNeeded }) : t("bugdex.mastery.maxed")}</Text>
                 </View>
                 <View style={styles.masteryTrack}>
-                  <View style={[styles.masteryFill, { backgroundColor: color, width: `${xpProgress}%` }]} />
+                  <ProgressFill percent={xpProgress} style={[styles.masteryFill, { backgroundColor: color }]} />
                 </View>
                 <Text style={styles.masteryNext}>{nextSkills.length ? t("bugdex.mastery.nextSkill", { level: nextLevel ?? 20, skill: nextSkills.map((skill) => masterySkillLabel(skill.id)).join(" + ") }) : masteryNextText(mastery)}</Text>
               </View>

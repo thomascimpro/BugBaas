@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Modal, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { MotionPressable as Pressable, PopIn } from "./motion";
 import type { RouteName } from "../../App";
 import { useI18n } from "../services/i18n";
 
@@ -76,7 +77,7 @@ export function HelpTourOverlay({ visible, onFinish, onNavigate }: Props) {
     <Modal transparent animationType="fade" visible={visible} onRequestClose={onFinish}>
       <View style={styles.backdrop}>
         <View style={[styles.highlight, highlight]} />
-        <View style={[styles.card, step.target === "settings" ? styles.cardTop : styles.cardBottom]}>
+        <PopIn key={index} style={[styles.card, step.target === "settings" ? styles.cardTop : styles.cardBottom]}>
           <Text style={styles.counter}>{index + 1}/{steps.length}</Text>
           <Text style={styles.title}>{t(step.titleKey)}</Text>
           <Text style={styles.body}>{t(step.bodyKey)}</Text>
@@ -88,7 +89,7 @@ export function HelpTourOverlay({ visible, onFinish, onNavigate }: Props) {
               <Text style={styles.nextText}>{isLast ? t("common.done") : t("common.next")}</Text>
             </Pressable>
           </View>
-        </View>
+        </PopIn>
       </View>
     </Modal>
   );

@@ -1,5 +1,15 @@
 # Status
 
+## 2026-12-25 release 3.2.0 "Levende tuin"
+
+- Version metadata is aligned at 3.2.0 / Android versionCode 327, built on Klassiek 3.1.0.
+- Scope: one shared motion system, 3D bugs, navigation, season and time-of-day scenery, rarity-graded rewards and settings for calm garden and vibration. Design and review: `docs/ONTWERP_3.2_LEVENDE_TUIN.md`.
+- Game rules, points, Firestore rules, services and playfields are unchanged.
+- Fixed on Android 14+: the Health Connect permission request used an intent nothing handles there, which paused and resumed the app about once a second. It now uses the runtime permission dialog, once per account and device.
+- Fixed on web: rotated background bands could shift the app sideways, and the language menu disappeared behind the tiles.
+- The web version at `https://bugbaas.vercel.app` is not part of this release.
+- Not verified: a real phone (smoothness, vibration, TalkBack) and a signed-in production account.
+
 ## 2026-07-21 BugScan recognition release 2.10.19
 
 - Version metadata is aligned at 2.10.19 / Android versionCode 199.

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, Float3D } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { LastCatchSummary, LeaderboardRow } from "../components/LeaderboardRow";
@@ -217,11 +218,11 @@ function Podium({ lastCatches, metricLabel, metricValue, users, onSelectUser }: 
         const lastCatchEntry = lastCatch ? entryByBugId(lastCatch.bugId) : null;
         const rarityVisual = lastCatch ? rarityVisuals[lastCatch.rarity] : null;
         return (
-          <Pressable key={user.uid} style={[styles.podiumCard, { backgroundColor: medal.background, borderColor: medal.border }, index === 0 && styles.podiumLeader]} onPress={() => onSelectUser(user)}>
+          <Pressable key={user.uid} enterIndex={(2 - index) * 2} style={[styles.podiumCard, { backgroundColor: medal.background, borderColor: medal.border }, index === 0 && styles.podiumLeader]} onPress={() => onSelectUser(user)}>
             <View style={[styles.podiumShine, { backgroundColor: medal.shine }]} />
             <MedalIcon index={index} size={index === 0 ? 76 : 58} />
             <CharacterAvatarImage characterId={user.characterId} size={index === 0 ? 66 : 56} />
-            <BugArtImage bugId={medal.bugId} size={index === 0 ? 42 : 34} />
+            <Float3D sway={false}><BugArtImage bugId={medal.bugId} size={index === 0 ? 42 : 34} /></Float3D>
             <Text style={[styles.podiumRank, { color: medal.text }]}>#{index + 1}</Text>
             <Text adjustsFontSizeToFit ellipsizeMode="tail" minimumFontScale={0.8} numberOfLines={1} style={[styles.podiumName, { color: medal.text }]}>{user.displayName}</Text>
             <Text adjustsFontSizeToFit minimumFontScale={0.78} numberOfLines={1} style={styles.podiumPoints}>{metricValue(user)} {metricLabel}</Text>

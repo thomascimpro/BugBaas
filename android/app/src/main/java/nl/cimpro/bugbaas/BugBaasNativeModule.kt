@@ -264,6 +264,12 @@ class BugBaasNativeModule(private val reactContext: ReactApplicationContext) : R
     }
 
     try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // Health Connect is part of Android here: its permissions are ordinary runtime permissions and no activity handles the contract's intent.
+        activity.requestPermissions(healthPermissions().toTypedArray(), healthPermissionRequestCode)
+        promise.resolve(true)
+        return
+      }
       val contract = PermissionController.createRequestPermissionResultContract()
       val intent = contract.createIntent(reactContext, healthPermissions())
       activity.startActivityForResult(intent, healthPermissionRequestCode)

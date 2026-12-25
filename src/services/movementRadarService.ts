@@ -98,6 +98,8 @@ async function requestHealthConnectPermissionsOnce(uid: string): Promise<boolean
   const key = `movement-radar-health-permission-requested:${uid}`;
   const alreadyRequested = await AsyncStorage.getItem(key);
   if (alreadyRequested === "true") return false;
+  // Remember the attempt, not its success: a failed request resumes the app, which would ask again every second.
+  await AsyncStorage.setItem(key, "true");
   return requestHealthConnectPermissions(uid);
 }
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, Float3D, LeafBurst } from "./motion";
 import { getBadgeArtSource } from "../services/badgeArt";
+import { useFeelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { BadgeDefinition } from "../services/pointsService";
 import { playBugSound } from "../services/soundService";
@@ -12,16 +14,19 @@ type Props = {
 
 export function BadgeUnlockModal({ badge, onClose }: Props) {
   const { t, tr } = useI18n();
+  const { reducedMotion } = useFeelPreferences();
   const scale = useRef(new Animated.Value(0.84)).current;
   const glow = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!badge) return;
     playBugSound("bug_rare_unlock");
-    scale.setValue(0.84);
+    vibrate("party");
+    scale.setValue(reducedMotion ? 1 : 0.84);
     glow.setValue(0);
+    if (reducedMotion) return;
     Animated.parallel([
-      Animated.spring(scale, { friction: 5, tension: 92, toValue: 1, useNativeDriver: true }),
+      Animated.spring(scale, { friction: 9, tension: 95, toValue: 1, useNativeDriver: true }),
       Animated.loop(
         Animated.sequence([
           Animated.timing(glow, { duration: 720, toValue: 1, useNativeDriver: true }),
@@ -30,7 +35,7 @@ export function BadgeUnlockModal({ badge, onClose }: Props) {
         { iterations: 2 }
       )
     ]).start();
-  }, [badge, glow, scale]);
+  }, [glow, reducedMotion, scale, badge]);
 
   if (!badge) return null;
 
@@ -41,14 +46,15 @@ export function BadgeUnlockModal({ badge, onClose }: Props) {
   return (
     <Modal transparent animationType="fade" visible={Boolean(badge)} onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Animated.View style={[styles.card, { transform: [{ scale }] }]}>
+        <Animated.View style={[styles.card, { transform: [{ perspective: 900 }, { rotateY: scale.interpolate({ inputRange: [0.84, 1], outputRange: ["-40deg", "0deg"] }) }, { scale }] }]}>
           <View style={styles.topBar} />
           <Text style={styles.kicker}>{t("badgeUnlock.kicker")}</Text>
           <Text style={styles.title}>{tr(badge.name)}</Text>
           <View style={styles.stage}>
+            <LeafBurst />
             <Animated.View style={[styles.glow, { opacity: glowOpacity, transform: [{ scale: glowScale }] }]} />
             {badgeArt ? (
-              <Image source={badgeArt} style={styles.badgeImage} resizeMode="contain" />
+              <Float3D><Image source={badgeArt} style={styles.badgeImage} resizeMode="contain" /></Float3D>
             ) : (
               <Text style={styles.fallbackBadge}>*</Text>
             )}

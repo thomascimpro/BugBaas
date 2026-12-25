@@ -3,7 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Image, ImageSourcePropType, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Image, ImageSourcePropType, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, PopIn, ScreenTransition, SeasonAir, SlideToast } from "./src/components/motion";
 import { AppNotification, BugComment, BugReport, NotificationSettings, User } from "./src/types";
 import { activateBugLamp, applyUserPoints, createOrganizationForUser, ensureUserDocument, getUserById, login, loginWithGoogle, logout, markHelpSeen, recordBugSplat, register, subscribeAuth, syncEngagementPoints, syncMovementKilometers, touchUserActivity, updateUserCharacter, updateUserDisplayName } from "./src/services/userService";
 import { activeBugSquadBonuses } from "./src/services/bugSquadService";
@@ -142,6 +143,11 @@ type ChangelogFeature = {
 };
 
 const usefulChangelogByVersion: Record<string, ChangelogFeature[]> = {
+  "3.2.0": [
+    { key: "changelog.3.2.0.bug3d", image: require("./assets/bugdex/neushoornkever.png"), tone: "gold" },
+    { key: "changelog.3.2.0.garden", image: require("./assets/bugdex/lieveheersbeestje.png"), tone: "green" },
+    { key: "changelog.3.2.0.smooth", image: require("./assets/badges/badge-overview.png"), tone: "purple" }
+  ],
   "2.10.17": [
     { key: "changelog.2.10.17.art", image: require("./assets/bugdex/grote-wegslak.png"), tone: "gold" },
     { key: "changelog.2.10.17.scan", image: require("./assets/bugdex/lieveheersbeestje.png"), tone: "green" },
@@ -1490,8 +1496,10 @@ function AppContent() {
     <View style={styles.webStage}>
       <AppBackground />
       <SafeAreaView style={[styles.shell, duelFullscreen && styles.gameShell]}>
+        {!duelRouteActive && !realBugScanRouteActive && <SeasonAir />}
         {!duelRouteActive && !realBugScanRouteActive && <WalkingBugsLayer onSplat={() => void handleBugSplat()} />}
         <KeyboardAvoidingView behavior="padding" style={styles.content}>
+        <ScreenTransition route={route}>
         {route === "home" && (
           <HomeScreen
             movementBoost={movementBoostForUser()}
@@ -1625,6 +1633,7 @@ function AppContent() {
             onShowHelp={showHelpTour}
           />
         )}
+        </ScreenTransition>
         </KeyboardAvoidingView>
         {!(duelRouteActive && duelFullscreen) && <BottomNav activeRoute={route} badges={{ bugdex: requestTabBadges.trade, duel: requestTabBadges.duel }} onNavigate={navigateMain} />}
         {!duelRouteActive && <InAppNotificationToast notification={notification && !isRequestNotification(notification) ? notification : null} onClose={closeNotification} onOpen={openNotification} />}
@@ -1669,7 +1678,7 @@ function ChangelogModal({ version, onClose }: { version: string; onClose: () => 
   return (
     <Modal transparent animationType="fade" visible={Boolean(version && features.length)} onRequestClose={onClose}>
       <View style={styles.changelogBackdrop}>
-        <View style={styles.changelogCard}>
+        <PopIn style={styles.changelogCard}>
           <Text style={styles.changelogKicker}>{t("changelog.kicker", { version })}</Text>
           <Text style={styles.changelogTitle}>{t("changelog.title")}</Text>
           <ScrollView style={styles.changelogScroll} contentContainerStyle={styles.changelogList} showsVerticalScrollIndicator={false}>
@@ -1685,7 +1694,7 @@ function ChangelogModal({ version, onClose }: { version: string; onClose: () => 
           <Pressable style={styles.changelogButton} onPress={onClose}>
             <Text style={styles.changelogButtonText}>{t("common.done")}</Text>
           </Pressable>
-        </View>
+        </PopIn>
       </View>
     </Modal>
   );
@@ -1699,23 +1708,26 @@ function capitalizeTone(tone: ChangelogFeature["tone"]): "Gold" | "Green" | "Pur
 
 function VersionToast({ notice, onDismiss }: { notice: VersionNotice | null; onDismiss: () => void }) {
   const { t } = useI18n();
-  if (!notice) return null;
-  const openUpdate = () => {
-    void Linking.openURL(notice.releaseUrl).then(onDismiss).catch(() => undefined);
+  const openUpdate = (releaseUrl: string) => {
+    void Linking.openURL(releaseUrl).then(onDismiss).catch(() => undefined);
   };
   return (
+    <SlideToast item={notice} style={styles.versionToastSlot}>
+      {(shown) => (
     <View accessibilityLabel={t("a11y.openLatestRelease")} style={styles.versionToast}>
       <Text style={styles.versionToastTitle}>{t("version.available")}</Text>
-      <Text style={styles.versionToastText}>{t("version.tap", { version: notice.latestVersion })}</Text>
+      <Text style={styles.versionToastText}>{t("version.tap", { version: shown.latestVersion })}</Text>
       <View style={styles.versionToastActions}>
         <Pressable style={styles.versionToastSecondaryButton} onPress={onDismiss}>
           <Text style={styles.versionToastSecondaryText}>{t("version.later")}</Text>
         </Pressable>
-        <Pressable style={styles.versionToastPrimaryButton} onPress={openUpdate}>
+        <Pressable style={styles.versionToastPrimaryButton} onPress={() => openUpdate(shown.releaseUrl)}>
           <Text style={styles.versionToastPrimaryText}>{t("version.open")}</Text>
         </Pressable>
       </View>
     </View>
+      )}
+    </SlideToast>
   );
 }
 
@@ -1877,9 +1889,11 @@ const styles = StyleSheet.create({
     borderColor: "#d7bd57",
     borderRadius: 8,
     borderWidth: 1,
-    left: 18,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 11
+  },
+  versionToastSlot: {
+    left: 18,
     position: "absolute",
     right: 18,
     top: 18,

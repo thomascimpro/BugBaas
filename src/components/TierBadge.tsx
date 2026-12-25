@@ -1,8 +1,11 @@
-import React from "react";
-import { DimensionValue, StyleSheet, Text, View } from "react-native";
+import React, { useRef } from "react";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { feelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { getTierForPoints, pointsUntilNextTier, userTiers } from "../services/pointsService";
+import { playBugSound } from "../services/soundService";
 import { BugArtImage } from "./BugArtImage";
+import { CountUp, Float3D, ProgressFill } from "./motion";
 
 type Props = {
   points: number;
@@ -15,9 +18,9 @@ export function TierBadge({ points, compact = false, rank }: Props) {
   const tier = rank === 0 ? getTierForPoints(Number.MAX_SAFE_INTEGER) : getTierForPoints(points);
   const next = pointsUntilNextTier(points);
   const nextTier = userTiers.find((item) => item.minPoints > points);
-  const progressWidth: DimensionValue = nextTier
-    ? `${Math.min(100, Math.max(4, Math.round(((points - tier.minPoints) / Math.max(1, nextTier.minPoints - tier.minPoints)) * 100)))}%`
-    : "100%";
+  const progress = nextTier
+    ? Math.min(100, Math.max(4, Math.round(((points - tier.minPoints) / Math.max(1, nextTier.minPoints - tier.minPoints)) * 100)))
+    : 100;
 
   return (
     <View style={[styles.card, compact && styles.compact, { backgroundColor: tier.frameBackground, borderColor: tier.frameColor }]}>
@@ -28,21 +31,51 @@ export function TierBadge({ points, compact = false, rank }: Props) {
         <View style={[styles.medal, { backgroundColor: tier.frameAccent, borderColor: tier.frameColor }]}>
           <Text style={[styles.star, { color: tier.frameColor }]}>★</Text>
         </View>
-        <BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={compact ? Math.max(42, tier.bugSize * 0.68) : Math.max(64, tier.bugSize * 0.86)} />
+        <JumpingBug><BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={compact ? Math.max(42, tier.bugSize * 0.68) : Math.max(64, tier.bugSize * 0.86)} /></JumpingBug>
       </View>
       <View style={styles.body}>
         <Text style={[styles.name, { color: tier.color }]}>{rank === 0 ? t("tier.super") : tr(tier.title)}</Text>
-        <Text style={styles.meta}>{points} {t("common.pointsShort")}</Text>
+        <Text style={styles.meta}>{compact ? points : <CountUp id="tier-points" value={points} />} {t("common.pointsShort")}</Text>
         {!compact && (
           <>
             <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { backgroundColor: tier.frameColor, width: progressWidth }]} />
+              <ProgressFill percent={progress} style={[styles.progressFill, { backgroundColor: tier.frameColor }]} />
             </View>
             <Text style={styles.next}>{next ? t("tier.next", { points: next }) : t("tier.max")}</Text>
           </>
         )}
       </View>
     </View>
+  );
+}
+
+/** Tap it and it jumps. No points, just fun. */
+function JumpingBug({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
+  const jump = useRef(new Animated.Value(0)).current;
+
+  function hop() {
+    playBugSound("bug_catch");
+    vibrate("success");
+    if (feelPreferences().reducedMotion) return;
+    jump.setValue(0);
+    Animated.timing(jump, { duration: 640, toValue: 1, useNativeDriver: true }).start();
+  }
+
+  return (
+    <Pressable accessibilityLabel={t("a11y.tierBug")} accessibilityRole="button" hitSlop={10} onPress={hop}>
+      <Animated.View
+        style={{
+          transform: [
+            { perspective: 500 },
+            { translateY: jump.interpolate({ inputRange: [0, 0.35, 0.75, 0.88, 1], outputRange: [0, -20, 0, -5, 0] }) },
+            { rotateY: jump.interpolate({ inputRange: [0, 0.75, 1], outputRange: ["0deg", "360deg", "360deg"] }) }
+          ]
+        }}
+      >
+        <Float3D>{children}</Float3D>
+      </Animated.View>
+    </Pressable>
   );
 }
 

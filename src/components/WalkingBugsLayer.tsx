@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Dimensions, Easing, Pressable, StyleSheet, View } from "react-native";
 import { BugArtId } from "../services/bugArt";
+import { useFeelPreferences } from "../services/feelPreferences";
 import { BugArtImage } from "./BugArtImage";
 
 type BugPath = {
@@ -53,8 +54,16 @@ export function WalkingBugsLayer({ onSplat }: Props) {
     []
   );
   const animations = useRef<Animated.CompositeAnimation[]>([]);
+  const { calmGarden, foreground, reducedMotion } = useFeelPreferences();
+  const still = calmGarden || reducedMotion;
 
   useEffect(() => {
+    if (still) {
+      // Resting bugs stay within reach, spread along their paths.
+      tracks.forEach((track, index) => track.progress.setValue(0.23 + (index % 5) * 0.13));
+      return;
+    }
+    if (!foreground) return;
     animations.current = tracks.map((track) => {
       const animation = Animated.loop(
         Animated.sequence([
@@ -63,21 +72,24 @@ export function WalkingBugsLayer({ onSplat }: Props) {
             toValue: 1,
             duration: track.duration,
             easing: Easing.linear,
-            useNativeDriver: false
+            isInteraction: false,
+            useNativeDriver: true
           }),
           Animated.timing(track.progress, {
             toValue: 0,
             duration: 0,
-            useNativeDriver: false
+            isInteraction: false,
+            useNativeDriver: true
           })
         ])
       );
+      track.progress.setValue(0);
       animation.start();
       return animation;
     });
 
     return () => animations.current.forEach((animation) => animation.stop());
-  }, [tracks]);
+  }, [foreground, still, tracks]);
 
   useEffect(() => {
     return () => splatTimers.current.forEach((timer) => clearTimeout(timer));
@@ -109,7 +121,7 @@ export function WalkingBugsLayer({ onSplat }: Props) {
         const side = index % 2 === 0 ? 1 : -1;
         const rightPath = [-90, -56, -53, 24, 27, 116, 121, width * 0.38, width * 0.38 + 8, width * 0.62, width * 0.62 + 12, width - 82, width - 78, width + 90];
         const leftPath = rightPath.map((value) => width - value);
-        const left = track.progress.interpolate({
+        const translateX = track.progress.interpolate({
           inputRange: crawlInput,
           outputRange:
             track.direction === "right"
@@ -169,14 +181,14 @@ export function WalkingBugsLayer({ onSplat }: Props) {
             style={[
               styles.bug,
               {
-                left,
+                left: 0,
                 top: height * track.top,
                 opacity: gone[index] ? 0 : splatted[index] ? 0.78 : track.opacity,
-                transform: [{ translateY }, { rotate }]
+                transform: [{ translateX }, { translateY }, { rotate }]
               }
             ]}
           >
-            <Pressable disabled={gone[index]} hitSlop={24} onPress={() => tapBug(index, track.taps)} style={[styles.hitbox, { minHeight: track.size + 44, minWidth: track.size * 2.5 }]}>
+            <Pressable disabled={gone[index]} hitSlop={24} onPressIn={() => tapBug(index, track.taps)} style={[styles.hitbox, { minHeight: track.size + 44, minWidth: track.size * 2.5 }]}>
               {splatted[index] ? (
                 <SplatMark size={track.size + 20} />
               ) : (

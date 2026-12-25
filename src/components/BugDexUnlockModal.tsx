@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Image, ImageSourcePropType, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, ImageSourcePropType, Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, Float3D, LeafBurst, Pop } from "./motion";
 import { BugDexDropResult } from "../services/bugDexService";
+import { useFeelPreferences, vibrate } from "../services/feelPreferences";
 import { bugDexEntryFact, bugDexEntryName, useI18n } from "../services/i18n";
 import { BugDexRarity } from "../services/pointsService";
 import { playBugSound } from "../services/soundService";
@@ -75,20 +77,36 @@ const premiumRarityStyles: Record<"Episch" | "Legendarisch" | "Mythisch", {
   }
 };
 
+const leavesByRarity = { Gewoon: 8, Zeldzaam: 12, Episch: 18, Legendarisch: 26, Mythisch: 34 };
+const accidentalTapMs = 250;
+
 export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
   const { t } = useI18n();
+  const { reducedMotion } = useFeelPreferences();
+  // The next reward replaces this one without closing: count along, so each gets its own show and only the first the long one.
+  const reveal = useRef({ drop: null as BugDexDropResult | null, id: 0, position: 0, shownAt: 0 }).current;
+  if (reveal.drop !== drop) {
+    reveal.position = reveal.drop && drop ? reveal.position + 1 : 0;
+    reveal.id += 1;
+    reveal.shownAt = Date.now();
+  }
+  reveal.drop = drop;
+  const revealId = reveal.id;
+  const quick = reveal.position > 0;
   const scale = useRef(new Animated.Value(0.82)).current;
   const glow = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!drop) return;
     playBugSound(drop.rewardType === "bug" && (drop.entry.rarity === "Episch" || drop.entry.rarity === "Legendarisch" || drop.entry.rarity === "Mythisch") ? "bug_rare_unlock" : "bug_unlock");
-    scale.setValue(0.82);
+    vibrate(drop.rewardType === "bug" && drop.isNew && premiumRarityStyles[drop.entry.rarity as keyof typeof premiumRarityStyles] ? "party" : "success");
+    scale.setValue(reducedMotion ? 1 : 0.82);
     glow.setValue(0);
+    if (reducedMotion) return;
     Animated.parallel([
       Animated.spring(scale, {
-        friction: 5,
-        tension: 95,
+        friction: quick ? 12 : 9,
+        tension: quick ? 180 : 95,
         toValue: 1,
         useNativeDriver: true
       }),
@@ -100,7 +118,12 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
         { iterations: 2 }
       )
     ]).start();
-  }, [drop, glow, scale]);
+  }, [glow, reducedMotion, revealId, scale]);
+
+  // A tap that was meant to catch the bug must not wave its reward away.
+  function closeDeliberately() {
+    if (Date.now() - reveal.shownAt >= accidentalTapMs) onClose();
+  }
 
   if (!drop) return null;
   const isPointsReward = drop.rewardType === "points";
@@ -144,7 +167,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
           premiumStyle && styles.premiumCard,
           premiumStyle && { backgroundColor: premiumStyle.background, borderColor: premiumStyle.border },
           !premiumStyle && { borderColor: rarityColor },
-          { transform: [{ scale }] }
+          { transform: [{ perspective: 900 }, { rotateY: scale.interpolate({ inputRange: [0.82, 1], outputRange: ["-40deg", "0deg"] }) }, { scale }] }
         ]}>
           {premiumStyle && <View style={[styles.premiumTopBar, { backgroundColor: premiumStyle.accent }]} />}
           {premiumStyle && (
@@ -155,6 +178,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
           <Text style={[styles.kicker, premiumStyle && { color: premiumStyle.text }]}>{title}</Text>
           <Text style={[styles.subtitle, premiumStyle && { color: premiumStyle.text }]}>{subtitle}</Text>
           <View style={styles.artStage}>
+            {!isPointsReward && drop.isNew && !quick && <LeafBurst key={revealId} colors={[rarityColor, starColor, premiumStyle?.accent ?? "#7cc46a"]} count={leavesByRarity[drop.entry.rarity]} />}
             {premiumStyle && (
               <>
                 <Image accessibilityIgnoresInvertColors source={premiumStyle.auraSource} style={styles.premiumAuraImage} />
@@ -164,19 +188,21 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
             )}
             <Animated.View style={[styles.glow, { backgroundColor: premiumStyle?.glow ?? rarityColor, opacity: glowOpacity, transform: [{ scale: glowScale }] }]} />
             {isMythicBugReward && <MythicRarityFrame size={194} style={styles.mythicUnlockFrame} />}
-            {isPointsReward ? <Text style={styles.pointsReward}>+{drop.points}</Text> : <BugArtImage bugId={drop.entry.id} size={138} style={isMythicBugReward && styles.mythicBugArt} />}
+            {isPointsReward ? <Text style={styles.pointsReward}>+{drop.points}</Text> : quick ? <BugArtImage bugId={drop.entry.id} size={138} style={isMythicBugReward && styles.mythicBugArt} /> : <Float3D key={revealId}><BugArtImage bugId={drop.entry.id} size={138} style={isMythicBugReward && styles.mythicBugArt} /></Float3D>}
           </View>
           <Text style={[styles.name, premiumStyle && { color: premiumStyle.text }]}>{isPointsReward ? t("bugdex.pointsFound") : bugDexEntryName(drop.entry, t)}</Text>
           {!isPointsReward && (
             <View style={styles.rarityStarsRow}>
               {Array.from({ length: starCount }).map((_, index) => (
-                <Text key={index} style={[styles.rarityStar, { color: starColor }]}>★</Text>
+                <Pop key={`${revealId}-${index}`} delay={quick ? 0 : 260 + index * 110}>
+                  <Text style={[styles.rarityStar, { color: starColor }]}>★</Text>
+                </Pop>
               ))}
             </View>
           )}
           <Text style={[styles.meta, premiumStyle && { color: premiumStyle.text }]}>{bugFact}</Text>
           {!!streakText && <Text style={styles.streak}>{streakText}</Text>}
-          <Pressable disabled={busy} style={[styles.button, busy && styles.buttonDisabled, premiumStyle && { backgroundColor: premiumStyle.border }]} onPress={onClose}>
+          <Pressable disabled={busy} style={[styles.button, busy && styles.buttonDisabled, premiumStyle && { backgroundColor: premiumStyle.border }]} onPress={closeDeliberately}>
             <Text style={styles.buttonText}>{busy ? "..." : t("bugdex.nice")}</Text>
           </Pressable>
         </Animated.View>

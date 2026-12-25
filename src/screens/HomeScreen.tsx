@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, DimensionValue, Easing, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Image, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, CountUp, PopIn, ProgressFill, Stagger, WiggleOnce } from "../components/motion";
 import { RouteName } from "../../App";
 import { BugArtImage } from "../components/BugArtImage";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
+import { GardenSky } from "../components/GardenSky";
 import { TierBadge } from "../components/TierBadge";
 import { listBugs } from "../services/bugService";
 import { BugArtId } from "../services/bugArt";
+import { useFeelPreferences } from "../services/feelPreferences";
 import { BugDexDropResult, BugDexDropSource, entryByBugId, listBugDexInventory, listBugDexUnlocks } from "../services/bugDexService";
 import { bugLampStatus } from "../services/bugLampService";
 import { BuddyCareAction, BuddyCareState, applyBuddyCareAction, buddyActionRewardCount, buddyCareActions, buddyXpMultiplier, claimBuddyTaskReward, emptyBuddyCareState, loadBuddyState, saveBuddyState } from "../services/bugBuddyService";
@@ -195,8 +198,11 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
     getFitnessSyncerStatus().then(setFitnessSyncerStatus).catch(() => setFitnessSyncerStatus(null));
   }, [movementBoost, user.uid]);
 
+  const { calmGarden, foreground, reducedMotion } = useFeelPreferences();
+  const buddyMoves = buddyCardOpen && foreground && !calmGarden && !reducedMotion;
   useEffect(() => {
     buddyAnim.setValue(0);
+    if (!buddyMoves) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(buddyAnim, {
@@ -215,7 +221,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
     );
     loop.start();
     return () => loop.stop();
-  }, [buddyActiveTask?.action, buddyAnim]);
+  }, [buddyActiveTask?.action, buddyAnim, buddyMoves]);
 
   useEffect(() => {
     fetchClaimedDailyMissionIds(user, dailyMissions.map((mission) => mission.id)).then(setClaimedDailyIds).catch(() => setClaimedDailyIds(new Set()));
@@ -640,7 +646,9 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
 
   return (
     <ScrollView contentContainerStyle={styles.content} style={sharedStyles.screen} showsVerticalScrollIndicator={false}>
+      <Stagger screen="home" skip={1}>
       <View style={styles.hero}>
+        <GardenSky />
         <View style={styles.heroNameRow}>
           <View style={styles.heroText}>
             <Text adjustsFontSizeToFit ellipsizeMode="tail" minimumFontScale={0.62} numberOfLines={1} style={[sharedStyles.title, styles.heroTitle]}>{user.displayName}</Text>
@@ -680,7 +688,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
       </View>
       <View style={styles.statsGrid}>
         <View style={styles.statTile}>
-          <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.statValue}>{unlockedDexCount}/{bugDexEntries.length}</Text>
+          <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.statValue}><CountUp id="home-dex" value={unlockedDexCount} />/{bugDexEntries.length}</Text>
           <Text style={styles.statLabel}>BugDex unlocked</Text>
         </View>
         <View style={styles.statTile}>
@@ -729,7 +737,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                     <Text style={styles.movementKm}>{formatKm(goal.km)}/{formatKm(goal.targetKm)} km</Text>
                   </View>
                   <View style={styles.movementTrack}>
-                    <View style={[styles.movementFill, { width: `${progress}%` as DimensionValue }]} />
+                    <ProgressFill percent={progress} style={styles.movementFill} />
                   </View>
                 </View>
               );
@@ -898,7 +906,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           {dailyMissions.map((mission) => {
             const done = mission.progress >= mission.target;
             const claimed = claimedDailyIds.has(mission.id);
-            const width: DimensionValue = `${Math.min(100, Math.round((mission.progress / mission.target) * 100))}%`;
+            const percent = Math.min(100, Math.round((mission.progress / mission.target) * 100));
             return (
               <View key={mission.id} style={styles.missionItem}>
                 <View style={styles.missionLine}>
@@ -906,12 +914,14 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                   <Text style={[styles.missionCount, done && styles.missionDone]}>{formatMissionValue(mission.progress)}/{formatMissionValue(mission.target)}</Text>
                 </View>
                 <View style={styles.missionTrack}>
-                  <View style={[styles.missionFill, { width }]} />
+                  <ProgressFill percent={percent} style={styles.missionFill} />
                 </View>
                 {done && !claimed ? (
+                  <WiggleOnce style={styles.missionClaimWrap}>
                   <Pressable style={styles.missionClaimButton} disabled={claimingDailyMissionId === mission.id} onPress={() => handleDailyMissionClaim(mission)}>
                     <Text style={styles.missionClaimText}>{claimingDailyMissionId === mission.id ? "..." : t("home.claimDailyReward")}</Text>
                   </Pressable>
+                  </WiggleOnce>
                 ) : (
                   <Text style={styles.missionReward}>
                     {done && claimed ? t("home.claimedDailyReward", { reward: tr(mission.reward) }) : t("home.dailyReward", { reward: tr(mission.reward) })}
@@ -943,7 +953,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           {missions.map((mission) => {
             const done = mission.progress >= mission.target;
             const claimed = claimedMissionIds.has(mission.id);
-            const width: DimensionValue = `${Math.min(100, Math.round((mission.progress / mission.target) * 100))}%`;
+            const percent = Math.min(100, Math.round((mission.progress / mission.target) * 100));
             return (
               <View key={mission.id} style={styles.missionItem}>
                 <View style={styles.missionLine}>
@@ -951,12 +961,14 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                   <Text style={[styles.missionCount, done && styles.missionDone]}>{formatMissionValue(mission.progress)}/{formatMissionValue(mission.target)}</Text>
                 </View>
                 <View style={styles.missionTrack}>
-                  <View style={[styles.missionFill, { width }]} />
+                  <ProgressFill percent={percent} style={styles.missionFill} />
                 </View>
                 {done && !claimed ? (
+                  <WiggleOnce style={styles.missionClaimWrap}>
                   <Pressable style={styles.missionClaimButton} disabled={claimingMissionId === mission.id} onPress={() => handleWeeklyMissionClaim(mission)}>
                     <Text style={styles.missionClaimText}>{claimingMissionId === mission.id ? "..." : t("home.claimWeeklyReward")}</Text>
                   </Pressable>
+                  </WiggleOnce>
                 ) : (
                   <Text style={styles.missionReward}>
                     {done && claimed ? t("home.claimedWeeklyReward", { reward: tr(mission.reward) }) : t("home.weeklyReward", { reward: tr(mission.reward) })}
@@ -1019,7 +1031,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                 <Text style={styles.buddyStatus}>{buddyStatus}</Text>
               </View>
               <View style={styles.buddyTrack}>
-                <View style={[styles.buddyFill, { width: `${buddyProgress}%` as DimensionValue }]} />
+                <ProgressFill percent={buddyProgress} style={styles.buddyFill} />
               </View>
               <Text style={styles.buddyProgressText}>{t("buddy.progress", { level: buddyMastery.level, current: buddyMasteryProgressXp, next: buddyMasteryNextXp })}{buddyMasteryQueuedXp > 0 ? t("buddy.progressQueued", { xp: buddyMasteryQueuedXp }) : ""}</Text>
             </View>
@@ -1036,7 +1048,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
               <Text style={styles.buddyTaskTitle}>{buddyHuntTitle(buddyActiveTask.action, t)}</Text>
               <Text style={styles.buddyTaskMeta}>{t("buddy.taskMeta", { time: formatBuddyCooldown(buddyTaskRemaining), xp: buddyActiveTask.xp })} · <Text style={[styles.buddyRewardStars, { color: buddyRewardStarColor(buddyActiveTask.action) }]}>{buddyRewardStarsText(buddyActiveTask.action)}</Text></Text>
               <View style={styles.buddyTaskTrack}>
-                <View style={[styles.buddyTaskFill, { width: `${buddyTaskProgress}%` as DimensionValue }]} />
+                <ProgressFill percent={buddyTaskProgress} style={styles.buddyTaskFill} />
               </View>
               <Pressable disabled={Boolean(buddyBusyAction)} style={styles.buddyCancelButton} onPress={confirmCancelBuddyTask}>
                 <Text style={styles.buddyCancelText}>{buddyBusyAction === "cancel" ? t("buddy.stopping") : t("buddy.stop")}</Text>
@@ -1092,7 +1104,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           {!!buddyMessage && <Text style={styles.buddyMessage}>{buddyMessage}</Text>}
           <Modal animationType="fade" transparent visible={Boolean(buddyPopup)} onRequestClose={closeBuddyPopup}>
             <View style={styles.buddySelectOverlay}>
-              <View style={styles.buddyPopupModal}>
+              <PopIn key={buddyPopup?.kind} style={styles.buddyPopupModal}>
                 {buddyPopup?.kind === "info" && (
                   <>
                     <View style={styles.buddyPopupHero}>
@@ -1184,12 +1196,12 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                     </View>
                   </>
                 )}
-              </View>
+              </PopIn>
             </View>
           </Modal>
           <Modal animationType="fade" transparent visible={buddySelectOpen} onRequestClose={() => setBuddySelectOpen(false)}>
             <View style={styles.buddySelectOverlay}>
-              <View style={styles.buddySelectModal}>
+              <PopIn style={styles.buddySelectModal}>
                 <View style={styles.buddySelectHeader}>
                   <View>
                     <Text style={styles.buddySelectTitle}>{t("buddy.select.title")}</Text>
@@ -1223,7 +1235,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                     );
                   })}
                 </View>
-              </View>
+              </PopIn>
             </View>
           </Modal>
             </>
@@ -1248,6 +1260,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
         </View>
         <Text style={styles.wikiCta}>{t("home.wikiCta")}</Text>
       </Pressable>
+      </Stagger>
     </ScrollView>
   );
 }
@@ -1414,7 +1427,7 @@ function BuddyMeter({ kind, label, value }: { kind: BuddyStatKind; label: string
       <BuddyStatIcon kind={kind} />
       <Text style={styles.buddyMeterLabel}>{label}</Text>
       <View style={styles.buddyMeterTrack}>
-        <View style={[styles.buddyMeterFill, { backgroundColor: buddyStatColors[kind], width: `${safeValue}%` as DimensionValue }]} />
+        <ProgressFill percent={safeValue} style={[styles.buddyMeterFill, { backgroundColor: buddyStatColors[kind] }]} />
       </View>
       <Text style={[styles.buddyMeterValue, { color: buddyStatColors[kind] }]}>{safeValue}/100</Text>
     </View>
@@ -1461,7 +1474,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 8,
     paddingHorizontal: 12,
-    paddingVertical: 10
+    paddingVertical: 10,
+    zIndex: 10
   },
   heroText: {
     flex: 1,
@@ -3124,6 +3138,9 @@ const styles = StyleSheet.create({
   missionFill: {
     backgroundColor: "#15724f",
     height: "100%"
+  },
+  missionClaimWrap: {
+    alignSelf: "flex-start"
   },
   missionClaimButton: {
     alignSelf: "flex-start",

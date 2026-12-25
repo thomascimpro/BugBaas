@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable, PopIn, Stagger } from "../components/motion";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { BugArtImage } from "../components/BugArtImage";
 import { DisplayNameModal } from "../components/DisplayNameModal";
@@ -382,10 +383,11 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
 
   return (
     <ScrollView contentContainerStyle={styles.content} style={sharedStyles.screen} showsVerticalScrollIndicator={false}>
+      <Stagger screen="profile">
       <Modal animationType="fade" transparent visible={Boolean(isOwnProfile && pendingInvite)}>
         <View style={styles.inviteModalBackdrop}>
           {pendingInvite && (
-            <View style={styles.inviteModalCard}>
+            <PopIn style={styles.inviteModalCard}>
               <Text style={styles.inviteModalKicker}>{t("profile.organizationIncoming")}</Text>
               <Text style={styles.inviteModalTitle}>{pendingInvite.organizationName}</Text>
               <Text style={styles.inviteModalBody}>{t("profile.organizationInvitePopupBody", { name: pendingInvite.invitedByName })}</Text>
@@ -397,7 +399,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                   <Text style={styles.smallActionText}>{inviteBusy === pendingInvite.id ? "..." : t("profile.organizationAccept")}</Text>
                 </Pressable>
               </View>
-            </View>
+            </PopIn>
           )}
         </View>
       </Modal>
@@ -803,7 +805,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
       )}
       <Modal transparent animationType="fade" visible={badgeInfoVisible} onRequestClose={() => setBadgeInfoVisible(false)}>
         <View style={styles.badgeModalBackdrop}>
-          <View style={styles.badgeModalCard}>
+          <PopIn style={styles.badgeModalCard}>
             <Text style={styles.badgeModalTitle}>{t("profile.badgeOverview")}</Text>
             <Text style={styles.badgeModalIntro}>{t("profile.badgesIntro")}</Text>
             <ScrollView style={styles.badgeModalList} showsVerticalScrollIndicator={false}>
@@ -812,12 +814,12 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
             <Pressable style={styles.badgeModalButton} onPress={() => setBadgeInfoVisible(false)}>
               <Text style={styles.badgeModalButtonText}>{t("common.close")}</Text>
             </Pressable>
-          </View>
+          </PopIn>
         </View>
       </Modal>
       <Modal transparent animationType="fade" visible={bugDexVisible} onRequestClose={() => setBugDexVisible(false)}>
         <View style={styles.bugDexModalBackdrop}>
-          <View style={styles.bugDexModalCard}>
+          <PopIn style={styles.bugDexModalCard}>
             <Text style={styles.bugDexModalTitle}>{t("profile.bugdexOf", { name: user.displayName })}</Text>
             <Text style={styles.bugDexModalIntro}>{t("profile.bugdexReadOnly")}</Text>
             <ScrollView style={styles.bugDexModalList} showsVerticalScrollIndicator={false}>
@@ -849,9 +851,10 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
             <Pressable style={styles.bugDexModalButton} onPress={() => setBugDexVisible(false)}>
               <Text style={styles.bugDexModalButtonText}>{t("common.close")}</Text>
             </Pressable>
-          </View>
+          </PopIn>
         </View>
       </Modal>
+      </Stagger>
     </ScrollView>
   );
 }

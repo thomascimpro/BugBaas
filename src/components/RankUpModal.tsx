@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable, Float3D, LeafBurst } from "./motion";
+import { useFeelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { type UserTier } from "../services/pointsService";
 import { playBugSound } from "../services/soundService";
@@ -12,16 +14,19 @@ type Props = {
 
 export function RankUpModal({ tier, onClose }: Props) {
   const { t, tr } = useI18n();
+  const { reducedMotion } = useFeelPreferences();
   const scale = useRef(new Animated.Value(0.84)).current;
   const glow = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!tier) return;
     playBugSound("bug_rare_unlock");
-    scale.setValue(0.84);
+    vibrate("party");
+    scale.setValue(reducedMotion ? 1 : 0.84);
     glow.setValue(0);
+    if (reducedMotion) return;
     Animated.parallel([
-      Animated.spring(scale, { friction: 5, tension: 90, toValue: 1, useNativeDriver: true }),
+      Animated.spring(scale, { friction: 9, tension: 95, toValue: 1, useNativeDriver: true }),
       Animated.loop(
         Animated.sequence([
           Animated.timing(glow, { duration: 780, toValue: 1, useNativeDriver: true }),
@@ -30,7 +35,7 @@ export function RankUpModal({ tier, onClose }: Props) {
         { iterations: 2 }
       )
     ]).start();
-  }, [glow, scale, tier]);
+  }, [glow, reducedMotion, scale, tier]);
 
   if (!tier) return null;
 
@@ -40,13 +45,14 @@ export function RankUpModal({ tier, onClose }: Props) {
   return (
     <Modal transparent animationType="fade" visible={Boolean(tier)} onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Animated.View style={[styles.card, { borderColor: tier.frameColor, transform: [{ scale }] }]}>
+        <Animated.View style={[styles.card, { borderColor: tier.frameColor, transform: [{ perspective: 900 }, { rotateY: scale.interpolate({ inputRange: [0.84, 1], outputRange: ["-40deg", "0deg"] }) }, { scale }] }]}>
           <View style={[styles.topBar, { backgroundColor: tier.frameColor }]} />
           <Text style={[styles.kicker, { color: tier.frameColor }]}>{t("rankup.kicker")}</Text>
+          <LeafBurst />
           <Text style={styles.title}>{tr(tier.title)}</Text>
           <View style={[styles.stage, { backgroundColor: tier.frameBackground }]}>
             <Animated.View style={[styles.glow, { backgroundColor: tier.frameAccent, opacity: glowOpacity, transform: [{ scale: glowScale }] }]} />
-            <BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={Math.max(96, tier.bugSize)} />
+            <Float3D><BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={Math.max(96, tier.bugSize)} /></Float3D>
           </View>
           <Text style={styles.body}>{t("rankup.body", { points: tier.minPoints })}</Text>
           <Text style={[styles.reward, { color: tier.frameColor }]}>{tr(tier.rewardText)}</Text>

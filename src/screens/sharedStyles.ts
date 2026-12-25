@@ -21,6 +21,8 @@ export const sharedStyles = StyleSheet.create({
   button: {
     alignItems: "center",
     backgroundColor: "#15724f",
+    borderBottomColor: "#0c4a33",
+    borderBottomWidth: 4,
     borderRadius: 8,
     elevation: 4,
     marginTop: 10,
@@ -36,12 +38,15 @@ export const sharedStyles = StyleSheet.create({
     borderColor: "#c6d3cc",
     borderRadius: 8,
     borderWidth: 1,
+    borderBottomWidth: 4,
     marginTop: 10,
     padding: 15
   },
   dangerButton: {
     alignItems: "center",
     backgroundColor: "#b83227",
+    borderBottomColor: "#7c1f17",
+    borderBottomWidth: 4,
     borderRadius: 8,
     marginTop: 10,
     padding: 14

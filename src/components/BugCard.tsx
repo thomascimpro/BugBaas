@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "./motion";
 import { BugReport, ReportType } from "../types";
 import { BugArtId } from "../services/bugArt";
 import { useI18n } from "../services/i18n";
@@ -30,7 +31,7 @@ function bugArtForReport(bug: BugReport) {
   return options[seed % options.length];
 }
 
-export function BugCard({ bug, onPress }: { bug: BugReport; onPress: () => void }) {
+export function BugCard({ bug, index, onPress }: { bug: BugReport; index: number; onPress: () => void }) {
   const { t } = useI18n();
   const upvotes = bug.upvoteCount ?? 0;
   const reportType = bug.reportType ?? "bug";
@@ -39,7 +40,7 @@ export function BugCard({ bug, onPress }: { bug: BugReport; onPress: () => void 
   const organizationName = bug.organizationName || bug.organizationId || "";
 
   return (
-    <Pressable style={[styles.card, { borderColor: meta.color }]} onPress={onPress}>
+    <Pressable enterIndex={index} style={[styles.card, { borderColor: meta.color }]} onPress={onPress}>
       <View style={styles.artPanel}>
         <BugArtImage bugId={bugArtForReport(bug)} size={74} />
       </View>

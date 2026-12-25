@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { MotionPressable as Pressable } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugCard } from "../components/BugCard";
 import { listBugs } from "../services/bugService";
@@ -168,7 +169,7 @@ export function BugListScreen({ onBack, onNew, onSelect }: Props) {
               <Text style={styles.emptyText}>{t("buglist.emptyText")}</Text>
             </View>
           }
-          renderItem={({ item }) => <BugCard bug={item} onPress={() => onSelect(item)} />}
+          renderItem={({ item, index }) => <BugCard bug={item} index={index} onPress={() => onSelect(item)} />}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           style={styles.list}

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, Animated, BackHandler, Image, ImageSourcePropType, ImageStyle, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { MotionPressable, PopIn } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugJarArt } from "../components/BugJarArt";
 import { BugSwatterHit, playBugSwatterFeedback } from "../components/BugSwatterHit";
@@ -3858,7 +3859,7 @@ function ArcadeModeCard({
   onTrain?: () => void;
 }) {
   return (
-    <View style={[styles.arcadeCard, active && styles.arcadeCardActive]}>
+    <PopIn style={[styles.arcadeCard, active && styles.arcadeCardActive]}>
       {artRect ? (
         <ArcadeCardSprite rect={artRect} />
       ) : image ? (
@@ -3872,16 +3873,16 @@ function ArcadeModeCard({
         <Text style={styles.arcadeCardTitle}>{title}</Text>
       </View>
       <View style={styles.arcadeActionRow}>
-        <Pressable style={styles.arcadeStatusPill} onPress={onPress}>
+        <MotionPressable style={styles.arcadeStatusPill} onPress={onPress}>
           <Text style={styles.arcadeStatusText}>Start</Text>
-        </Pressable>
+        </MotionPressable>
         {onTrain ? (
-          <Pressable style={[styles.arcadeStatusPill, styles.arcadeTrainPill]} onPress={onTrain}>
+          <MotionPressable style={[styles.arcadeStatusPill, styles.arcadeTrainPill]} onPress={onTrain}>
             <Text style={[styles.arcadeStatusText, styles.arcadeTrainText]}>Train</Text>
-          </Pressable>
+          </MotionPressable>
         ) : null}
       </View>
-    </View>
+    </PopIn>
   );
 }
 

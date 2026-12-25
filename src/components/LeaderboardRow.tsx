@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "./motion";
 import { entryByBugId } from "../services/bugDexService";
 import { BugDexRarity, bugDexEntries } from "../services/pointsService";
 import { bugDexEntryName, useI18n } from "../services/i18n";
@@ -46,7 +47,7 @@ export function LeaderboardRow({ index, lastCatch, metricLabel, metricValue, use
   const lastCatchColor = lastCatch ? rarityColors[lastCatch.rarity] : "#c6d3cc";
 
   return (
-    <Pressable style={[styles.row, medal ? { backgroundColor: medal.background, borderColor: medal.border } : styles.standardRow, medal && styles.topThreeRow, isLeader && styles.leader]} onPress={onPress}>
+    <Pressable enterIndex={index} style={[styles.row, medal ? { backgroundColor: medal.background, borderColor: medal.border } : styles.standardRow, medal && styles.topThreeRow, isLeader && styles.leader]} onPress={onPress}>
       {medal ? <View style={[styles.shine, { backgroundColor: medal.shine }]} /> : null}
       <View style={styles.rankSlot}>
         <MedalIcon index={index} size={index < 3 ? 52 : 38} />

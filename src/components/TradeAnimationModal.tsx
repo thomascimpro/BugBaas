@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Modal, StyleSheet, Text, View } from "react-native";
+import { MotionPressable as Pressable } from "./motion";
 import { entryByBugId } from "../services/bugDexService";
 import { bugDexEntryName, rarityLabel, useI18n } from "../services/i18n";
 import { BugDexRarity } from "../services/pointsService";

@@ -1,5 +1,14 @@
 # Test Results
 
+## 2026-12-25 release 3.2.0
+
+- `npm run typecheck`: passed. `npm run test:real-bug-scan`: 66/66 passed. All `src/**/*.test.ts`, buddy persistence and tsconfig scope tests: 73/73 passed.
+- Browser walk on the web export in demo mode (all five tabs, profile, settings, language menu, BugDex detail) at 412 px, and at 360 px with reduced motion: no app errors.
+- Separate reward check in the browser: three rewards in a row, tier, badge and bug-reported overlay open and close.
+- Android 15 emulator, demo build without Firebase: login, all tabs, daily reward, turning a bug, settings, a training duel and Android back; no app crash. After denying notifications and leaving Health Connect, no further pauses in 15 seconds.
+- Frame statistics on the same software-rendered emulator are comparable with 3.1.0 (home at rest: 15% against 13% late frames, median 34-38 ms against 38 ms). This says nothing about a real phone.
+- Release APK `dist/BugBaas-3.2.0.apk`: 109,138,774 bytes, SHA-256 `35ae886488bf3d28e8a028359605c821c60ba507a6464fbfc27dd507a20ecd64`, versionCode 327, v2 signature with the same certificate as 3.1.0. It installs over the published 3.1.0 APK and starts to the login screen.
+
 ## 2026-07-21 BugScan recognition release 2.10.19
 
 - `npm run test:real-bug-scan`: 65/65 passed, including the 0.70 acceptance boundary, exact-name protection, 2048 px primary input and two payload fallbacks.

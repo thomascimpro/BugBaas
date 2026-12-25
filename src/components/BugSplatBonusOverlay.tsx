@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo } from "react";
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { PopIn } from "./motion";
 import { allBugArtIds, BugArtId } from "../services/bugArt";
+import { useFeelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { BugArtImage } from "./BugArtImage";
 
@@ -19,19 +21,21 @@ type Props = {
   onSkip: () => void;
 };
 
-const autoCloseMs = 8000;
+const autoCloseMs = 2500;
+const paradeSize = 10;
 
 export function BugSplatBonusOverlay({ visible, onSkip }: Props) {
   const { t } = useI18n();
   const { height, width } = useWindowDimensions();
+  const { reducedMotion } = useFeelPreferences();
   const tracks = useMemo(
     () =>
-      allBugArtIds.slice(0, 36).map((bugId, index) => ({
+      allBugArtIds.slice(0, paradeSize).map((bugId, index) => ({
         bugId,
-        delay: (index % 8) * 210,
+        delay: index * 70,
         direction: index % 2 === 0 ? "right" as const : "left" as const,
         drift: 22 + (index % 5) * 12,
-        duration: 4700 + (index % 9) * 520,
+        duration: 1400 + (index % 4) * 120,
         lane: 0.12 + ((index * 0.137) % 0.72),
         progress: new Animated.Value(0),
         size: 36 + (index % 6) * 5
@@ -41,33 +45,19 @@ export function BugSplatBonusOverlay({ visible, onSkip }: Props) {
 
   useEffect(() => {
     if (!visible) return;
+    vibrate("success");
+    if (reducedMotion) return;
     tracks.forEach((track) => track.progress.setValue(0));
-  }, [tracks, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const animations = tracks.map((track) => {
-      const animation = Animated.loop(
-        Animated.sequence([
-          Animated.delay(track.delay),
-          Animated.timing(track.progress, {
-            duration: track.duration,
-            easing: Easing.inOut(Easing.cubic),
-            toValue: 1,
-            useNativeDriver: true
-          }),
-          Animated.timing(track.progress, {
-            duration: 0,
-            toValue: 0,
-            useNativeDriver: true
-          })
-        ])
-      );
-      animation.start();
-      return animation;
-    });
-    return () => animations.forEach((animation) => animation.stop());
-  }, [tracks, visible]);
+    const parade = Animated.parallel(tracks.map((track) => Animated.timing(track.progress, {
+      delay: track.delay,
+      duration: track.duration,
+      easing: Easing.inOut(Easing.quad),
+      toValue: 1,
+      useNativeDriver: true
+    })));
+    parade.start();
+    return () => parade.stop();
+  }, [reducedMotion, tracks, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -80,11 +70,11 @@ export function BugSplatBonusOverlay({ visible, onSkip }: Props) {
   return (
     <Modal transparent animationType="fade" visible={visible} statusBarTranslucent onRequestClose={onSkip}>
       <Pressable style={styles.backdrop} onPress={onSkip}>
-        <View style={styles.header}>
+        <PopIn style={styles.header}>
           <Text style={styles.title}>{t("splat.saved")}</Text>
           <Text style={styles.meta}>{t("splat.reward")}</Text>
-        </View>
-        {tracks.map((track, index) => {
+        </PopIn>
+        {!reducedMotion && tracks.map((track, index) => {
           const translateX = track.progress.interpolate({
             inputRange: [0, 1],
             outputRange: track.direction === "right" ? [-90, width + 90] : [width + 90, -90]
