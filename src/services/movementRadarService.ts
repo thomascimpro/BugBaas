@@ -51,20 +51,17 @@ const nativeModule = NativeModules.BugBaasNative as {
 const walkingMetersPerRadarBug = 1500;
 const maxMovementRadarBugsPerDay = 10;
 
-export async function claimMovementRadarBonuses(uid: string, movementBoost = 0): Promise<MovementRadarResult> {
+export async function claimMovementRadarBonuses(movementBoost = 0): Promise<MovementRadarResult> {
   if (Platform.OS !== "android") return emptyResult("platform");
   if (!nativeModule?.claimMovementRadarBonuses) return emptyResult("native");
 
-  const nativeResult = await nativeModule.claimMovementRadarBonuses(clampBoost(movementBoost));
-  if (nativeResult.reason === "health_permission" && await requestHealthConnectPermissionsOnce(uid)) {
-    return emptyResult("health_permission_requested");
-  }
-  return nativeResult;
+  // Runs in the background, so it never asks for access: the radar card on Home does that when you want it.
+  return nativeModule.claimMovementRadarBonuses(clampBoost(movementBoost));
 }
 
 export async function claimMovementRadarBonusesForApp(uid: string, movementBoost = 0): Promise<MovementRadarResult> {
   if (Platform.OS !== "android") return emptyResult("platform");
-  if (!nativeModule?.claimMovementRadarBonusesForApp) return claimMovementRadarBonuses(uid, movementBoost);
+  if (!nativeModule?.claimMovementRadarBonusesForApp) return claimMovementRadarBonuses(movementBoost);
 
   const nativeResult = await nativeModule.claimMovementRadarBonusesForApp(clampBoost(movementBoost));
   if (nativeResult.reason === "health_permission" && await requestHealthConnectPermissionsOnce(uid)) {

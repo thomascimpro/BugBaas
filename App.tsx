@@ -1,9 +1,12 @@
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFonts } from "expo-font";
 import * as Application from "expo-application";
 import * as Notifications from "expo-notifications";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Image, ImageSourcePropType, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, BackHandler, Image, ImageSourcePropType, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView, ScrollView, StyleSheet, View } from "react-native";
+import { appFonts, Text } from "./src/components/AppText";
+import { BugLoader } from "./src/components/loading";
 import { MotionPressable as Pressable, PopIn, ScreenTransition, SeasonAir, SlideToast } from "./src/components/motion";
 import { AppNotification, BugComment, BugReport, NotificationSettings, User } from "./src/types";
 import { activateBugLamp, applyUserPoints, createOrganizationForUser, ensureUserDocument, getUserById, login, loginWithGoogle, logout, markHelpSeen, recordBugSplat, register, subscribeAuth, syncEngagementPoints, syncMovementKilometers, touchUserActivity, updateUserCharacter, updateUserDisplayName } from "./src/services/userService";
@@ -21,7 +24,7 @@ import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { RealBugScanScreen } from "./src/screens/RealBugScanScreen";
 import { BugSmashDuelScreen } from "./src/screens/BugSmashDuelScreen";
 import { sharedStyles } from "./src/screens/sharedStyles";
-import { AppBackground } from "./src/components/AppBackground";
+import { GardenWorld } from "./src/components/GardenWorld";
 import { BottomNav } from "./src/components/BottomNav";
 import { WalkingBugsLayer } from "./src/components/WalkingBugsLayer";
 import { BugDexUnlockModal } from "./src/components/BugDexUnlockModal";
@@ -46,6 +49,7 @@ import { movementRadarXpPerBug } from "./src/services/rewardBalanceService";
 import { checkLatestVersion, VersionNotice } from "./src/services/versionService";
 import { isStarterBoostActive } from "./src/services/starterBoostService";
 import {
+  askForPhoneNotifications,
   defaultNotificationSettings,
   dismissPhoneNotification,
   dismissPresentedNotificationsForTarget,
@@ -143,6 +147,11 @@ type ChangelogFeature = {
 };
 
 const usefulChangelogByVersion: Record<string, ChangelogFeature[]> = {
+  "3.3.0": [
+    { key: "changelog.3.3.0.look", image: require("./assets/bugdex/lieveheersbeestje.png"), tone: "green" },
+    { key: "changelog.3.3.0.catch", image: require("./assets/bugdex/neushoornkever.png"), tone: "gold" },
+    { key: "changelog.3.3.0.fast", image: require("./assets/bugdex/honingbij.png"), tone: "purple" }
+  ],
   "3.2.0": [
     { key: "changelog.3.2.0.bug3d", image: require("./assets/bugdex/neushoornkever.png"), tone: "gold" },
     { key: "changelog.3.2.0.garden", image: require("./assets/bugdex/lieveheersbeestje.png"), tone: "green" },
@@ -289,6 +298,9 @@ const usefulChangelogByVersion: Record<string, ChangelogFeature[]> = {
 };
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts(appFonts);
+  // A failed font never blocks the app: the phone's own letters take over.
+  if (!fontsLoaded && !fontError) return null;
   return (
     <LanguageProvider>
       <AppContent />
@@ -315,6 +327,12 @@ function AppContent() {
   const [requestTabBadges, setRequestTabBadges] = useState<RequestTabBadges>(emptyRequestTabBadges);
   const [openBugDexTradeRequest, setOpenBugDexTradeRequest] = useState(0);
   const [helpVisible, setHelpVisible] = useState(false);
+  // An answer that was already on its way must not undo the name that was just saved.
+  const savedNameRef = useRef<{ name: string; uid: string } | null>(null);
+  useEffect(() => {
+    const saved = savedNameRef.current;
+    if (user && saved?.uid === user.uid && user.nameSet !== true) setUser({ ...user, displayName: saved.name, nameSet: true });
+  }, [user]);
   const [helpGateChecked, setHelpGateChecked] = useState(false);
   const [changelogVersion, setChangelogVersion] = useState("");
   const [splatBonusVisible, setSplatBonusVisible] = useState(false);
@@ -898,7 +916,9 @@ function AppContent() {
 
   async function handleDisplayNameSave(displayName: string) {
     if (!user) return;
-    setUser(await updateUserDisplayName(user, displayName));
+    const updated = await updateUserDisplayName(user, displayName);
+    savedNameRef.current = { name: updated.displayName, uid: updated.uid };
+    setUser(updated);
   }
 
   async function handleCharacterSave(characterId: CharacterId, context?: CharacterUnlockContext) {
@@ -1268,7 +1288,7 @@ function AppContent() {
     if (!currentUser || currentUser.nameSet !== true || movementCheckInProgress.current) return;
     movementCheckInProgress.current = true;
     try {
-      const result = await claimMovementRadarBonuses(currentUser.uid, movementBoostForUser(currentUser));
+      const result = await claimMovementRadarBonuses(movementBoostForUser(currentUser));
       await registerMovementKilometers(result.estimatedKm, result.estimatedWeekKm);
       if (result.awarded > 0 && notificationSettingsRef.current.movement) {
         await showMovementRewardNotification(result.awarded);
@@ -1445,10 +1465,10 @@ function AppContent() {
   if (authLoading) {
     return (
       <View style={styles.webStage}>
-        <AppBackground />
         <SafeAreaView style={styles.shell}>
+          <GardenWorld route="login" />
           <View style={styles.loadingScreen}>
-            <ActivityIndicator color="#15724f" size="large" />
+            <BugLoader label={t("loading.start")} size={150} />
           </View>
           <VersionToast notice={versionNotice} onDismiss={() => setVersionNotice(null)} />
         </SafeAreaView>
@@ -1459,10 +1479,10 @@ function AppContent() {
   if (!user && startupFailed) {
     return (
       <View style={styles.webStage}>
-        <AppBackground />
         <SafeAreaView style={styles.shell}>
+          <GardenWorld route="login" />
           <View style={styles.loadingScreen}>
-            <ActivityIndicator color="#15724f" size="large" />
+            <BugLoader size={120} />
             <Text style={styles.startupTitle}>{t("startup.offlineTitle")}</Text>
             <Text style={styles.startupBody}>{t("startup.offlineBody")}</Text>
             <Pressable style={sharedStyles.button} onPress={() => retryStartupRef.current()}>
@@ -1480,8 +1500,8 @@ function AppContent() {
   if (!user) {
     return (
       <View style={styles.webStage}>
-        <AppBackground />
         <KeyboardAvoidingView behavior="padding" style={[styles.fullScreen, styles.shell]}>
+          <GardenWorld route="login" />
           <LoginScreen error={authError} loading={authLoading} onGoogleSubmit={handleGoogleLogin} onSubmit={handleLogin} />
           <VersionToast notice={versionNotice} onDismiss={() => setVersionNotice(null)} />
         </KeyboardAvoidingView>
@@ -1494,8 +1514,8 @@ function AppContent() {
 
   return (
     <View style={styles.webStage}>
-      <AppBackground />
       <SafeAreaView style={[styles.shell, duelFullscreen && styles.gameShell]}>
+        <GardenWorld route={route} />
         {!duelRouteActive && !realBugScanRouteActive && <SeasonAir />}
         {!duelRouteActive && !realBugScanRouteActive && <WalkingBugsLayer onSplat={() => void handleBugSplat()} />}
         <KeyboardAvoidingView behavior="padding" style={styles.content}>
@@ -1532,6 +1552,7 @@ function AppContent() {
             onBack={() => setRoute("bugs")}
             onSaved={(bug) => {
               void notifyNewBug(bug, user).catch(() => undefined);
+              void askForPhoneNotifications(user).then((updated) => updated && setUser(updated)).catch(() => undefined);
               void refreshUser();
               if (bug.points > 0) {
                 queueForegroundBug();
@@ -1614,7 +1635,10 @@ function AppContent() {
             user={user}
             onBack={() => setRoute("home")}
             onDuelAccepted={(requesterId, duelId) => notifyBugSmashDuelAccepted(requesterId, user, duelId)}
-            onDuelRequest={(recipientId, duelId) => notifyBugSmashDuelRequest(recipientId, user, duelId)}
+            onDuelRequest={async (recipientId, duelId) => {
+              void askForPhoneNotifications(user).then((updated) => updated && setUser(updated)).catch(() => undefined);
+              await notifyBugSmashDuelRequest(recipientId, user, duelId);
+            }}
             onFullscreenChange={setDuelFullscreen}
             onUserUpdated={setUser}
             onRewardDrop={(drop) => {
@@ -1752,13 +1776,12 @@ function radarBugIdFromUrl(url: string | null): BugArtId | null {
 const styles = StyleSheet.create({
   webStage: {
     alignItems: "center",
-    backgroundColor: "#dfe9df",
+    backgroundColor: "#0b3023",
     flex: 1,
     minHeight: 0,
     width: "100%"
   },
   shell: {
-    backgroundColor: "#eef4ed",
     flex: 1,
     maxWidth: Platform.OS === "web" ? 460 : undefined,
     minHeight: 0,
@@ -1782,13 +1805,13 @@ const styles = StyleSheet.create({
     justifyContent: "center"
   },
   startupTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900",
     marginTop: 18
   },
   startupBody: {
-    color: "#4b5b51",
+    color: "#cfe6d6",
     marginBottom: 18,
     marginTop: 6,
     paddingHorizontal: 32,
@@ -1797,14 +1820,14 @@ const styles = StyleSheet.create({
   changelogBackdrop: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.62)",
+    backgroundColor: "rgba(20,51,42,0.62)",
     justifyContent: "center",
     padding: 24
   },
   changelogCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     maxHeight: "86%",
     maxWidth: 460,
@@ -1812,13 +1835,13 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   changelogKicker: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 6
   },
   changelogTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900"
   },
@@ -1832,7 +1855,7 @@ const styles = StyleSheet.create({
   },
   changelogItem: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
@@ -1840,22 +1863,22 @@ const styles = StyleSheet.create({
     padding: 10
   },
   changelogItemGold: {
-    backgroundColor: "#fff4d8",
-    borderColor: "#d7bd57"
+    backgroundColor: "rgba(59,78,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   changelogItemGreen: {
-    backgroundColor: "#edf8f1",
-    borderColor: "#9fc9ad"
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)"
   },
   changelogItemPurple: {
-    backgroundColor: "#f4efff",
+    backgroundColor: "rgba(35,53,76,0.94)",
     borderColor: "#b99df5"
   },
   changelogImageFrame: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "rgba(16,32,24,0.12)",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 68,
     justifyContent: "center",
@@ -1866,7 +1889,7 @@ const styles = StyleSheet.create({
     width: 58
   },
   changelogText: {
-    color: "#283a31",
+    color: "#ffffff",
     flex: 1,
     fontSize: 13,
     fontWeight: "800",
@@ -1874,8 +1897,8 @@ const styles = StyleSheet.create({
   },
   changelogButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     justifyContent: "center",
     marginTop: 18,
     minHeight: 44
@@ -1885,9 +1908,9 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   versionToast: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 11
@@ -1905,7 +1928,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   versionToastText: {
-    color: "#dbe8de",
+    color: "#d8ebcf",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
@@ -1917,19 +1940,19 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   versionToastPrimaryButton: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 7
   },
   versionToastPrimaryText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   versionToastSecondaryButton: {
-    borderColor: "#dbe8de",
-    borderRadius: 8,
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 7

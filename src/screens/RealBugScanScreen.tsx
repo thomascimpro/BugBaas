@@ -2,7 +2,9 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "../components/AppText";
+import { BugLoader, BusyDots } from "../components/loading";
 import { MotionPressable as Pressable } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { type Language, useI18n } from "../services/i18n";
@@ -281,7 +283,7 @@ export function RealBugScanScreen({ user, onBack }: Props) {
             </View>
           </View>
           <Pressable accessibilityRole="button" disabled={!cameraReady || capturing} onPress={() => void capturePhoto()} style={({ pressed }) => [styles.primaryButton, (!cameraReady || capturing) && styles.disabledButton, pressed && styles.pressed]}>
-            {capturing ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>{t("bugScan.camera.take")}</Text>}
+            {capturing ? <BusyDots color="#ffffff" /> : <Text style={styles.primaryButtonText}>{t("bugScan.camera.take")}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" disabled={capturing} onPress={() => {
             setCameraOpen(false);
@@ -331,7 +333,7 @@ export function RealBugScanScreen({ user, onBack }: Props) {
           <Text style={styles.previewTitle}>{t("bugScan.preview.title")}</Text>
           <Text style={styles.previewBody}>{t("bugScan.preview.body")}</Text>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void analyzePhoto()} style={({ pressed }) => [styles.primaryButton, busy && styles.disabledButton, pressed && styles.pressed]}>
-            {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryButtonText}>{t("bugScan.analyze")}</Text>}
+            {busy ? <BusyDots color="#ffffff" /> : <Text style={styles.primaryButtonText}>{t("bugScan.analyze")}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={resetScan} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
             <Text style={styles.secondaryButtonText}>{t("bugScan.newPhoto")}</Text>
@@ -368,7 +370,7 @@ export function RealBugScanScreen({ user, onBack }: Props) {
 
       {busy && !photo && (
         <View style={styles.loadingCard}>
-          <ActivityIndicator color="#15724f" size="large" />
+          <BugLoader />
           <Text style={styles.loadingText}>{t("bugScan.preparing")}</Text>
         </View>
       )}
@@ -403,8 +405,8 @@ const styles = StyleSheet.create({
   },
   backButton: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#cfddd5",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 15,
     borderWidth: 1,
     height: 46,
@@ -412,7 +414,7 @@ const styles = StyleSheet.create({
     width: 46
   },
   backButtonText: {
-    color: "#173f31",
+    color: "#ffffff",
     fontSize: 34,
     fontWeight: "500",
     lineHeight: 36,
@@ -422,20 +424,20 @@ const styles = StyleSheet.create({
     flex: 1
   },
   kicker: {
-    color: "#be7a1d",
+    color: "#f9cf95",
     fontSize: 11,
     fontWeight: "900",
     letterSpacing: 1.4
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900"
   },
   counter: {
     alignItems: "center",
-    backgroundColor: "#e5f5ed",
-    borderColor: "#a9d5bf",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 14,
     borderWidth: 1,
     minWidth: 64,
@@ -443,30 +445,30 @@ const styles = StyleSheet.create({
     paddingVertical: 7
   },
   counterEmpty: {
-    backgroundColor: "#f5e7e4",
-    borderColor: "#dfb6ae"
+    backgroundColor: "rgba(59,59,41,0.94)",
+    borderColor: "rgba(255,255,255,0.18)"
   },
   counterValue: {
-    color: "#125c42",
+    color: "#99f5d5",
     fontSize: 17,
     fontWeight: "900"
   },
   counterLabel: {
-    color: "#587064",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "800",
     textTransform: "uppercase"
   },
   cameraCard: {
-    backgroundColor: "rgba(255,255,255,0.96)",
-    borderColor: "#cfddd5",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 24,
     borderWidth: 1,
     padding: 14
   },
   cameraFrame: {
     aspectRatio: 0.75,
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 20,
     overflow: "hidden",
     position: "relative",
@@ -495,8 +497,8 @@ const styles = StyleSheet.create({
     width: "82%"
   },
   cameraGuideText: {
-    backgroundColor: "rgba(16,32,24,0.76)",
-    borderRadius: 12,
+    backgroundColor: "rgba(20,51,42,0.76)",
+    borderRadius: 18,
     bottom: 26,
     color: "#ffffff",
     fontSize: 12,
@@ -508,15 +510,15 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.95)",
-    borderColor: "#cfddd5",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 24,
     borderWidth: 1,
     padding: 24
   },
   scannerRing: {
     alignItems: "center",
-    backgroundColor: "#eaf7f0",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderColor: "#68b38f",
     borderRadius: 64,
     borderStyle: "dashed",
@@ -527,18 +529,18 @@ const styles = StyleSheet.create({
     width: 112
   },
   scannerIcon: {
-    color: "#167451",
+    color: "#98f6d3",
     fontSize: 58,
     fontWeight: "700"
   },
   heroTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 22,
     fontWeight: "900",
     textAlign: "center"
   },
   heroBody: {
-    color: "#53685e",
+    color: "#cfe6d6",
     fontSize: 14,
     lineHeight: 21,
     marginTop: 8,
@@ -566,19 +568,19 @@ const styles = StyleSheet.create({
     width: 25
   },
   stepText: {
-    color: "#53685e",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "800"
   },
   stepArrow: {
-    color: "#9bb0a6",
+    color: "#cfe6d6",
     fontSize: 24,
     marginHorizontal: 13,
     marginTop: -14
   },
   primaryButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
+    backgroundColor: "#128255",
     borderRadius: 16,
     flexDirection: "row",
     gap: 9,
@@ -599,8 +601,8 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#c9d8d0",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 16,
     borderWidth: 1,
     justifyContent: "center",
@@ -610,7 +612,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13
   },
   secondaryButtonText: {
-    color: "#193f32",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -625,15 +627,15 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.99 }]
   },
   previewCard: {
-    backgroundColor: "rgba(255,255,255,0.96)",
-    borderColor: "#cfddd5",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 24,
     borderWidth: 1,
     padding: 16
   },
   previewFrame: {
     aspectRatio: 1,
-    backgroundColor: "#dce8e2",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 19,
     overflow: "hidden",
     position: "relative",
@@ -644,9 +646,9 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   cornerTopLeft: {
-    borderLeftColor: "#7affbe",
+    borderLeftColor: "rgba(71,245,160,0.55)",
     borderLeftWidth: 4,
-    borderTopColor: "#7affbe",
+    borderTopColor: "rgba(71,245,160,0.55)",
     borderTopLeftRadius: 9,
     borderTopWidth: 4,
     height: 35,
@@ -656,9 +658,9 @@ const styles = StyleSheet.create({
     width: 35
   },
   cornerTopRight: {
-    borderRightColor: "#7affbe",
+    borderRightColor: "rgba(71,245,160,0.55)",
     borderRightWidth: 4,
-    borderTopColor: "#7affbe",
+    borderTopColor: "rgba(71,245,160,0.55)",
     borderTopRightRadius: 9,
     borderTopWidth: 4,
     height: 35,
@@ -668,10 +670,10 @@ const styles = StyleSheet.create({
     width: 35
   },
   cornerBottomLeft: {
-    borderBottomColor: "#7affbe",
+    borderBottomColor: "rgba(71,245,160,0.55)",
     borderBottomLeftRadius: 9,
     borderBottomWidth: 4,
-    borderLeftColor: "#7affbe",
+    borderLeftColor: "rgba(71,245,160,0.55)",
     borderLeftWidth: 4,
     bottom: 16,
     height: 35,
@@ -680,10 +682,10 @@ const styles = StyleSheet.create({
     width: 35
   },
   cornerBottomRight: {
-    borderBottomColor: "#7affbe",
+    borderBottomColor: "rgba(71,245,160,0.55)",
     borderBottomRightRadius: 9,
     borderBottomWidth: 4,
-    borderRightColor: "#7affbe",
+    borderRightColor: "rgba(71,245,160,0.55)",
     borderRightWidth: 4,
     bottom: 16,
     height: 35,
@@ -692,14 +694,14 @@ const styles = StyleSheet.create({
     width: 35
   },
   previewTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900",
     marginTop: 17,
     textAlign: "center"
   },
   previewBody: {
-    color: "#53685e",
+    color: "#cfe6d6",
     fontSize: 13,
     lineHeight: 19,
     marginHorizontal: 8,
@@ -708,8 +710,8 @@ const styles = StyleSheet.create({
   },
   resultCard: {
     alignItems: "stretch",
-    backgroundColor: "rgba(255,255,255,0.97)",
-    borderColor: "#d9c389",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(245,197,71,0.55)",
     borderRadius: 26,
     borderWidth: 1,
     padding: 20
@@ -717,8 +719,8 @@ const styles = StyleSheet.create({
   rewardGlow: {
     alignItems: "center",
     alignSelf: "center",
-    backgroundColor: "#fff5cf",
-    borderColor: "#e5bd50",
+    backgroundColor: "rgba(59,80,41,0.94)",
+    borderColor: "rgba(245,198,71,0.55)",
     borderRadius: 85,
     borderWidth: 2,
     height: 164,
@@ -727,34 +729,34 @@ const styles = StyleSheet.create({
     width: 164
   },
   resultFallbackIcon: {
-    color: "#98731a",
+    color: "#f7db97",
     fontSize: 68,
     fontWeight: "900"
   },
   resultEyebrow: {
-    color: "#b27616",
+    color: "#fbd393",
     fontSize: 11,
     fontWeight: "900",
     letterSpacing: 1.5,
     textAlign: "center"
   },
   resultTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 26,
     fontWeight: "900",
     marginTop: 4,
     textAlign: "center"
   },
   resultBody: {
-    color: "#53685e",
+    color: "#cfe6d6",
     fontSize: 14,
     lineHeight: 21,
     marginTop: 8,
     textAlign: "center"
   },
   identificationCard: {
-    backgroundColor: "#f0f6f2",
-    borderColor: "#d4e2da",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 16,
     borderWidth: 1,
     marginTop: 18,
@@ -766,55 +768,55 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   identificationLabel: {
-    color: "#5c7066",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     letterSpacing: 0.8,
     textTransform: "uppercase"
   },
   confidence: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 13,
     fontWeight: "900"
   },
   identificationName: {
-    color: "#173f31",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginTop: 7
   },
   scientificName: {
-    color: "#63766d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontStyle: "italic",
     marginTop: 2
   },
   reason: {
-    color: "#4d6258",
+    color: "#cfe6d6",
     fontSize: 12,
     lineHeight: 18,
     marginTop: 8
   },
   loadingCard: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#cfddd5",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 20,
     borderWidth: 1,
     padding: 28
   },
   loadingText: {
-    color: "#53685e",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "800",
     marginTop: 12
   },
   error: {
-    backgroundColor: "#fff0ed",
+    backgroundColor: "rgba(59,58,41,0.94)",
     borderColor: "#e1ada4",
     borderRadius: 13,
     borderWidth: 1,
-    color: "#a93227",
+    color: "#f2a39b",
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 19,
@@ -823,25 +825,25 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   privacyCard: {
-    backgroundColor: "rgba(238,244,241,0.92)",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 14,
     marginTop: 16,
     padding: 13
   },
   privacyTitle: {
-    color: "#3d564a",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     textTransform: "uppercase"
   },
   privacyText: {
-    color: "#5c7066",
+    color: "#cfe6d6",
     fontSize: 11,
     lineHeight: 16,
     marginTop: 4
   },
   misuseWarning: {
-    color: "#8b3a2d",
+    color: "#ecaca2",
     fontSize: 11,
     fontWeight: "900",
     lineHeight: 16,

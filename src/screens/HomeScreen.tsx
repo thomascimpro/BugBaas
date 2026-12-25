@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable, CountUp, PopIn, ProgressFill, Stagger, WiggleOnce } from "../components/motion";
+import { Animated, AppState, Easing, Image, Linking, Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "../components/AppText";
+import { BusyText } from "../components/loading";
+import { MotionPressable as Pressable, Chevron, CountUp, PopIn, ProgressFill, Stagger, WiggleOnce } from "../components/motion";
 import { RouteName } from "../../App";
 import { BugArtImage } from "../components/BugArtImage";
+import { BugJarArt } from "../components/BugJarArt";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
-import { GardenSky } from "../components/GardenSky";
+import { GardenHome } from "../components/GardenHome";
+import { homeScroll } from "../components/GardenWorld";
 import { TierBadge } from "../components/TierBadge";
 import { listBugs } from "../services/bugService";
 import { BugArtId } from "../services/bugArt";
@@ -16,7 +20,7 @@ import { awardBugMasteryXp, bugMasteryNextUnlockLevel, bugMasteryUnlockedSkills,
 import { maxActiveBugSquadSize, sanitizeActiveBugSquad } from "../services/bugSquadService";
 import { dismissPhoneNotification, scheduleBuddyTaskNotification } from "../services/notificationService";
 import { listBugSmashDuels } from "../services/bugSmashDuelService";
-import { claimMovementRadarBonusesForApp, claimQueuedRadarBugs, getMovementRadarProgress, getQueuedRadarBugIds, MovementRadarProgress } from "../services/movementRadarService";
+import { claimMovementRadarBonusesForApp, claimQueuedRadarBugs, getMovementRadarProgress, getQueuedRadarBugIds, MovementRadarProgress, requestHealthConnectPermissions } from "../services/movementRadarService";
 import { MovementSyncSource } from "../services/movementSyncSource";
 import { disconnectFitnessSyncer, FitnessSyncerStatus, getFitnessSyncerStatus, startFitnessSyncerConnection, syncFitnessSyncerActivities } from "../services/fitnessSyncerService";
 import { bugDexEntries, BugDexRarity, getTierForPoints, userTiers } from "../services/pointsService";
@@ -65,7 +69,7 @@ const rarityColors: Record<BugDexRarity, string> = {
 };
 
 const buddyStatColors: Record<BuddyStatKind, string> = {
-  care: "#d7bd57",
+  care: "#f5c542",
   energy: "#38bdf8",
   happy: "#69c88d"
 };
@@ -88,6 +92,8 @@ const wikiButtonImage = require("../../assets/generated/bugbaas-wiki-button-hd.p
 const bugBaasWikiUrl = "https://bugbaas-wiki.netlify.app";
 
 export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRadarClaimed, onMovementRegistered, onOpenBugDexWorkshop, onRewardDrop, onUserUpdated, user, onNavigate }: Props) {
+  // A new Home starts at the top, so the garden may not stay blurred from the last visit.
+  useEffect(() => { homeScroll.setValue(0); }, []);
   const { language, setLanguage, t, tr } = useI18n();
   const tier = getTierForPoints(user.totalPoints);
   const [users, setUsers] = useState<User[]>([]);
@@ -276,6 +282,16 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
       setMovementProgress(null);
       setQueuedRadarBugIds([]);
     }
+  }
+
+  async function enableMovement() {
+    await requestHealthConnectPermissions(user.uid);
+    // The phone shows its own screen; look again when the app comes back.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      subscription.remove();
+      void refreshMovementProgress();
+    });
   }
 
   async function handleMovementClaim() {
@@ -640,19 +656,25 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
     }
   }
 
+  // The mission closest to its reward stands under the garden; a finished one comes first.
+  const nextMission = dailyMissions.filter((mission) => !claimedDailyIds.has(mission.id)).sort((left, right) => Math.min(1, right.progress / right.target) - Math.min(1, left.progress / left.target))[0];
+  const nextMissionDone = Boolean(nextMission && nextMission.progress >= nextMission.target);
+
   function openBugBaasWiki() {
     void Linking.openURL(bugBaasWikiUrl);
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.content} style={sharedStyles.screen} showsVerticalScrollIndicator={false}>
-      <Stagger screen="home" skip={1}>
+    <Animated.ScrollView contentContainerStyle={styles.content} onScroll={gardenScroll} scrollEventThrottle={16} showsVerticalScrollIndicator={false} style={sharedStyles.screen}>
+      <Stagger screen="home" skip={3}>
       <View style={styles.hero}>
-        <GardenSky />
         <View style={styles.heroNameRow}>
           <View style={styles.heroText}>
             <Text adjustsFontSizeToFit ellipsizeMode="tail" minimumFontScale={0.62} numberOfLines={1} style={[sharedStyles.title, styles.heroTitle]}>{user.displayName}</Text>
-            <Text style={styles.scoreText}>{tr(user.title)}</Text>
+            <View style={styles.pointsRow}>
+              <Text numberOfLines={1} style={styles.scoreText}>{tr(user.title)}</Text>
+              <View style={styles.pointsPill}><Text style={styles.pointsText}><CountUp id="home-points" value={user.totalPoints} /></Text></View>
+            </View>
           </View>
           <View style={styles.heroActions}>
             <View style={styles.languageWrap}>
@@ -686,10 +708,34 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           </View>
         </View>
       </View>
+      <GardenHome
+        reserved={nextMission ? 316 : 200}
+        spots={[
+          { id: "duel", label: t("nav.arena"), onPress: () => onNavigate("duel"), value: `#${duelRank}`, x: 0.735, y: 0.31 },
+          { id: "bugdex", label: t("nav.bugdex"), onPress: () => onNavigate("bugdex"), value: `${unlockedDexCount}/${bugDexEntries.length}`, x: 0.21, y: 0.455 },
+          { id: "scan", label: t("nav.bugScan"), onPress: () => onNavigate("realBugScan"), x: 0.8, y: 0.61 },
+          { id: "top", label: t("nav.rank"), onPress: () => onNavigate("leaderboard"), value: `#${scoreRank}`, x: 0.19, y: 0.68 }
+        ]}
+        top={18}
+      />
+      {nextMission ? (
+        <View style={styles.nextMission}>
+          <View style={styles.missionLine}>
+            <Text numberOfLines={2} style={styles.nextMissionTitle}>{tr(nextMission.title)}</Text>
+            <Text style={[styles.missionCount, nextMissionDone && styles.missionDone]}>{formatMissionValue(nextMission.progress)}/{formatMissionValue(nextMission.target)}</Text>
+          </View>
+          <View style={styles.missionTrack}><ProgressFill percent={Math.min(100, Math.round((nextMission.progress / nextMission.target) * 100))} style={styles.missionFill} /></View>
+          {nextMissionDone ? (
+            <Pressable style={styles.missionClaimButton} disabled={claimingDailyMissionId === nextMission.id} onPress={() => handleDailyMissionClaim(nextMission)}>
+              <BusyText busy={claimingDailyMissionId === nextMission.id} style={styles.missionClaimText}>{t("home.claimDailyReward")}</BusyText>
+            </Pressable>
+          ) : <Text style={styles.missionReward}>{t("home.dailyReward", { reward: tr(nextMission.reward) })}</Text>}
+        </View>
+      ) : null}
       <View style={styles.statsGrid}>
         <View style={styles.statTile}>
           <Text adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={styles.statValue}><CountUp id="home-dex" value={unlockedDexCount} />/{bugDexEntries.length}</Text>
-          <Text style={styles.statLabel}>BugDex unlocked</Text>
+          <Text style={styles.statLabel}>{t("home.dexFound")}</Text>
         </View>
         <View style={styles.statTile}>
           <View style={styles.rankStatLine}>
@@ -712,6 +758,11 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
             <Text style={styles.movementTitle}>{t("home.movementRadar")}</Text>
             <View style={styles.movementHeaderActions}>
               <Text style={styles.movementReward}>{t("home.bugsReward", { awarded: movementProgress.awardedToday, max: movementProgress.maxRewards })}</Text>
+              {movementProgress.reason === "health_permission" && (
+                <Pressable onPress={() => void enableMovement()} style={styles.movementClaimButton}>
+                  <Text style={styles.movementClaimText}>{t("home.enableMovement")}</Text>
+                </Pressable>
+              )}
               {canClaimMovement && (
                 <Pressable
                   disabled={movementClaiming}
@@ -722,7 +773,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                     movementClaiming && styles.movementClaimButtonDisabled
                   ]}
                 >
-                  <Text style={styles.movementClaimText}>{movementClaiming ? "..." : t("home.claim")}</Text>
+                  <BusyText busy={Boolean(movementClaiming)} style={styles.movementClaimText}>{t("home.claim")}</BusyText>
                 </Pressable>
               )}
             </View>
@@ -761,7 +812,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
               onPress={fitnessSyncerStatus.connected ? handleFitnessSyncerSync : handleFitnessSyncerConnect}
               style={[styles.movementClaimButton, fitnessSyncerBusy && styles.movementClaimButtonDisabled]}
             >
-              <Text style={styles.movementClaimText}>{fitnessSyncerBusy ? "..." : fitnessSyncerStatus.connected ? "Sync" : "Connect"}</Text>
+              <BusyText busy={Boolean(fitnessSyncerBusy)} style={styles.movementClaimText}>{fitnessSyncerStatus.connected ? "Sync" : "Connect"}</BusyText>
             </Pressable>
           </View>
           {fitnessSyncerMessage ? <Text style={styles.fitnessSyncerMessage}>{fitnessSyncerMessage}</Text> : null}
@@ -794,7 +845,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                   bugLampActivating && styles.movementClaimButtonDisabled
                 ]}
               >
-                <Text style={styles.bugLampButtonText}>{bugLampActivating ? "..." : t("home.activate")}</Text>
+                <BusyText busy={Boolean(bugLampActivating)} style={styles.bugLampButtonText}>{t("home.activate")}</BusyText>
               </Pressable>
             )}
           </View>
@@ -805,7 +856,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
         {userTiers.map((item) => {
           const current = item.title === tier.title;
           return (
-            <View key={item.title} style={[styles.stageTierItem, { backgroundColor: item.frameBackground, borderColor: item.frameColor }, current && styles.stageTierItemActive]}>
+            <View key={item.title} style={[styles.stageTierItem, { backgroundColor: "rgba(9,38,27,0.9)", borderColor: item.frameColor }, current && styles.stageTierItemActive]}>
               <View style={[styles.stageShine, { backgroundColor: item.frameAccent }]} />
               <BugArtImage bugId={item.bugArtId} fallbackLevel={item.evolutionLevel} fallbackVariant={item.insect} size={Math.max(34, item.bugSize * 0.58)} />
               <View style={[styles.stageMedal, { backgroundColor: item.frameAccent, borderColor: item.frameColor }]}>
@@ -826,7 +877,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           {userTiers.map((item) => {
             const current = item.title === tier.title;
             return (
-              <View key={item.title} style={[styles.stageTierItem, { backgroundColor: item.frameBackground, borderColor: item.frameColor }, current && styles.stageTierItemActive]}>
+              <View key={item.title} style={[styles.stageTierItem, { backgroundColor: "rgba(9,38,27,0.9)", borderColor: item.frameColor }, current && styles.stageTierItemActive]}>
                 <View style={[styles.stageShine, { backgroundColor: item.frameAccent }]} />
                 <BugArtImage bugId={item.bugArtId} fallbackLevel={item.evolutionLevel} fallbackVariant={item.insect} size={Math.max(34, item.bugSize * 0.58)} />
                 <View style={[styles.stageMedal, { backgroundColor: item.frameAccent, borderColor: item.frameColor }]}>
@@ -839,12 +890,12 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
       )}
       <Pressable style={styles.rankingCard} onPress={() => onNavigate("leaderboard")}>
         <View style={styles.rankingHeader}>
-          <Text style={styles.sectionTitle}>Top rankings</Text>
+          <Text style={styles.sectionTitle}>{t("home.rankings")}</Text>
           <BugArtImage bugId="goliathkever" size={38} />
         </View>
         <View style={styles.rankingBoards}>
           <View style={styles.rankingColumn}>
-            <Text style={styles.rankingColumnLabel}>Score rank</Text>
+            <Text style={styles.rankingColumnLabel}>{t("home.rankScore")}</Text>
             {scoreLeaders.map((leader, index) => (
               <View key={leader.uid} style={styles.rankingLine}>
                 <Text style={styles.rank}>#{index + 1}</Text>
@@ -854,7 +905,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
             ))}
           </View>
           <View style={styles.rankingColumn}>
-            <Text style={styles.rankingColumnLabel}>Duel rank</Text>
+            <Text style={styles.rankingColumnLabel}>{t("home.rankDuel")}</Text>
             {duelLeaders.map((leader, index) => (
               <View key={leader.uid} style={styles.rankingLine}>
                 <Text style={styles.rank}>#{index + 1}</Text>
@@ -868,20 +919,13 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
       <Pressable style={styles.dexCard} onPress={() => onNavigate("bugdex")}>
         <View style={styles.dexText}>
           <Text style={styles.dexTitle}>BugDex</Text>
-          <Text style={styles.dexMeta}>{unlockedDexCount}/{bugDexEntries.length} unlocked</Text>
+          <Text style={styles.dexMeta}>{unlockedDexCount}/{bugDexEntries.length} {t("bugdex.unlockedShort")}</Text>
         </View>
         <View style={styles.dexBugs}>
           {Array.from({ length: maxActiveBugSquadSize }).map((_, index) => {
             const entry = activeSquadEntries[index];
             return (
-              <View key={entry?.id ?? index} style={styles.dexBugJar}>
-                <View style={[styles.dexBugJarLid, entry && { backgroundColor: rarityColors[entry.rarity] }]} />
-                <View style={[styles.dexBugSlot, entry && { borderColor: rarityColors[entry.rarity] }]}>
-                  <View style={styles.dexBugJarShine} />
-                  {entry ? <BugArtImage bugId={entry.id} size={34} /> : <Text style={styles.dexEmptySlot}>+</Text>}
-                  <View style={styles.dexBugJarBase} />
-                </View>
-              </View>
+              <BugJarArt key={entry?.id ?? index} bugId={entry?.id} rarity={entry?.rarity} size={54} unlocked={Boolean(entry)} />
             );
           })}
         </View>
@@ -919,7 +963,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                 {done && !claimed ? (
                   <WiggleOnce style={styles.missionClaimWrap}>
                   <Pressable style={styles.missionClaimButton} disabled={claimingDailyMissionId === mission.id} onPress={() => handleDailyMissionClaim(mission)}>
-                    <Text style={styles.missionClaimText}>{claimingDailyMissionId === mission.id ? "..." : t("home.claimDailyReward")}</Text>
+                    <BusyText busy={Boolean(claimingDailyMissionId === mission.id)} style={styles.missionClaimText}>{t("home.claimDailyReward")}</BusyText>
                   </Pressable>
                   </WiggleOnce>
                 ) : (
@@ -932,7 +976,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           })}
           {dailyMissionSetComplete(dailyMissions) && !dailyBonusClaimed && (
             <Pressable style={styles.missionBonusButton} disabled={dailyBonusClaiming} onPress={handleDailyBonusClaim}>
-              <Text style={styles.missionBonusText}>{dailyBonusClaiming ? "..." : t("home.claimDailyBugDex")}</Text>
+              <BusyText busy={Boolean(dailyBonusClaiming)} style={styles.missionBonusText}>{t("home.claimDailyBugDex")}</BusyText>
             </Pressable>
           )}
           {dailyMissionSetComplete(dailyMissions) && dailyBonusClaimed && (
@@ -966,7 +1010,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                 {done && !claimed ? (
                   <WiggleOnce style={styles.missionClaimWrap}>
                   <Pressable style={styles.missionClaimButton} disabled={claimingMissionId === mission.id} onPress={() => handleWeeklyMissionClaim(mission)}>
-                    <Text style={styles.missionClaimText}>{claimingMissionId === mission.id ? "..." : t("home.claimWeeklyReward")}</Text>
+                    <BusyText busy={Boolean(claimingMissionId === mission.id)} style={styles.missionClaimText}>{t("home.claimWeeklyReward")}</BusyText>
                   </Pressable>
                   </WiggleOnce>
                 ) : (
@@ -979,7 +1023,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           })}
           {weeklyMissionSetComplete(missions) && !weeklyBonusClaimed && (
             <Pressable style={styles.missionBonusButton} disabled={weeklyBonusClaiming} onPress={handleWeeklyBonusClaim}>
-              <Text style={styles.missionBonusText}>{weeklyBonusClaiming ? "..." : t("home.claimWeeklyBugDex")}</Text>
+              <BusyText busy={Boolean(weeklyBonusClaiming)} style={styles.missionBonusText}>{t("home.claimWeeklyBugDex")}</BusyText>
             </Pressable>
           )}
           {weeklyMissionSetComplete(missions) && weeklyBonusClaimed && (
@@ -993,7 +1037,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
           <Pressable style={styles.buddyCollapsedHeader} onPress={() => setBuddyCardOpen((open) => !open)}>
             <Image accessibilityIgnoresInvertColors resizeMode="contain" source={buddyPetImage} style={styles.buddyCollapsedBee} />
             <Text style={styles.buddyCollapsedTitle}>{t("buddy.title")}</Text>
-            <Text style={styles.buddyCollapsedChevron}>{buddyCardOpen ? "⌃" : "⌄"}</Text>
+            <Chevron color="#f5c542" open={buddyCardOpen} />
           </Pressable>
           {buddyCardOpen && (
             <>
@@ -1173,7 +1217,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
                     <Text style={styles.buddyPopupBody}>{t("buddy.ready.body", { xp: buddyPopup.xp, reward: buddyActionRewardText(buddyPopup.actionId, t) })}</Text>
                     <View style={styles.buddyPopupActionsStack}>
                       <Pressable disabled={Boolean(buddyBusyAction)} style={styles.buddyPopupPrimary} onPress={() => { closeBuddyPopup(); void finishBuddyTask(); }}>
-                        <Text style={styles.buddyPopupPrimaryText}>{buddyBusyAction === "finish" ? "..." : t("buddy.claimReward")}</Text>
+                        <BusyText busy={Boolean(buddyBusyAction === "finish")} style={styles.buddyPopupPrimaryText}>{t("buddy.claimReward")}</BusyText>
                       </Pressable>
                       <Pressable disabled={Boolean(buddyBusyAction)} style={styles.buddyPopupSecondary} onPress={() => { closeBuddyPopup(); void finishBuddyTask(true); }}>
                         <Text style={styles.buddyPopupSecondaryText}>{t("buddy.claimAndChoose")}</Text>
@@ -1261,7 +1305,7 @@ export function HomeScreen({ movementBoost = 0, onActivateBugLamp, onMovementRad
         <Text style={styles.wikiCta}>{t("home.wikiCta")}</Text>
       </Pressable>
       </Stagger>
-    </ScrollView>
+    </Animated.ScrollView>
   );
 }
 
@@ -1462,15 +1506,49 @@ function ProfileIcon() {
   );
 }
 
+const gardenScroll = Animated.event([{ nativeEvent: { contentOffset: { y: homeScroll } } }], { useNativeDriver: true });
+
 const styles = StyleSheet.create({
+  nextMission: {
+    backgroundColor: "rgba(9,38,27,0.88)",
+    borderColor: "rgba(255,255,255,0.28)",
+    borderRadius: 24,
+    borderWidth: 1,
+    gap: 8,
+    marginBottom: 26,
+    minHeight: 104,
+    padding: 14
+  },
+  nextMissionTitle: {
+    color: "#ffffff",
+    flex: 1,
+    fontSize: 17,
+    fontWeight: "900"
+  },
+  pointsPill: {
+    backgroundColor: "rgba(61,82,46,0.94)",
+    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 1
+  },
+  pointsRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 7
+  },
+  pointsText: {
+    color: "#ffd95e",
+    fontSize: 14,
+    fontWeight: "900"
+  },
   content: {
     paddingBottom: 160
   },
   hero: {
     alignItems: "stretch",
-    backgroundColor: "#102018",
-    borderColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 8,
     paddingHorizontal: 12,
@@ -1497,9 +1575,9 @@ const styles = StyleSheet.create({
   },
   profilePill: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     height: 42,
     justifyContent: "center",
@@ -1518,9 +1596,9 @@ const styles = StyleSheet.create({
   },
   languagePill: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(253,254,251,0.6)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
@@ -1528,9 +1606,9 @@ const styles = StyleSheet.create({
   },
   languageMenu: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 4,
@@ -1542,13 +1620,13 @@ const styles = StyleSheet.create({
   },
   languageOption: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     justifyContent: "center",
     minHeight: 32,
     minWidth: 34
   },
   languageFlag: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
@@ -1559,29 +1637,29 @@ const styles = StyleSheet.create({
     width: 22
   },
   profileIconHead: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     height: 8,
     marginBottom: 2,
     width: 8
   },
   profileIconBody: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderTopLeftRadius: 8,
     borderTopRightRadius: 8,
     height: 9,
     width: 16
   },
   profileText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   settingsPill: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(253,254,251,0.62)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
@@ -1593,7 +1671,7 @@ const styles = StyleSheet.create({
     width: 40
   },
   scoreText: {
-    color: "#dbe8de",
+    color: "#d8ebcf",
     fontSize: 14,
     fontWeight: "800",
     lineHeight: 18
@@ -1605,9 +1683,9 @@ const styles = StyleSheet.create({
   },
   statTile: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minHeight: 68,
@@ -1615,19 +1693,19 @@ const styles = StyleSheet.create({
     padding: 8
   },
   statValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900"
   },
   statLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 2,
     textAlign: "center"
   },
   rankStatLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -1639,34 +1717,34 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   rankStatValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
   starterBoostCard: {
-    backgroundColor: "#fff7d6",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,81,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 8,
     padding: 12
   },
   starterBoostText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
     marginTop: 2
   },
   starterBoostTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   movementCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#cddfd3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
@@ -1678,12 +1756,12 @@ const styles = StyleSheet.create({
     marginBottom: 8
   },
   movementTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
   movementReward: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -1704,42 +1782,42 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   movementLabel: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   movementKm: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
   movementTrack: {
-    backgroundColor: "#dbe8de",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     height: 7,
     overflow: "hidden"
   },
   movementFill: {
-    backgroundColor: "#15724f",
+    backgroundColor: "#128255",
     height: "100%"
   },
   movementPermissionButton: {
     alignSelf: "flex-start",
     borderColor: "#9fb7aa",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 10,
     paddingHorizontal: 10,
     paddingVertical: 7
   },
   movementPermissionText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
   movementClaimButton: {
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 7
   },
@@ -1768,50 +1846,50 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   fitnessSyncerMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 15,
     marginTop: 2
   },
   fitnessSyncerMessage: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 11,
     fontWeight: "800"
   },
   fitnessSyncerDisconnect: {
-    color: "#8f312a",
+    color: "#eea5a0",
     fontSize: 11,
     fontWeight: "900"
   },
   buddyAction: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(215,189,87,0.7)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minHeight: 58,
     padding: 6
   },
   buddyActionDisabled: {
-    backgroundColor: "#dfe4de",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderColor: "rgba(82,102,93,0.26)",
     opacity: 0.58
   },
   buddyActionIcon: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 15,
     fontWeight: "900"
   },
   buddyActionMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     marginTop: 1
   },
   buddyActionText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2
@@ -1822,9 +1900,9 @@ const styles = StyleSheet.create({
   },
   buddyChoiceCard: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(215,189,87,0.42)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 8,
@@ -1842,7 +1920,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   buddyChoiceMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900"
   },
@@ -1851,7 +1929,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   buddyChoiceTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -1895,12 +1973,12 @@ const styles = StyleSheet.create({
     width: 15
   },
   buddyStatChipText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 10,
     fontWeight: "900"
   },
   buddyStatChipTextCost: {
-    color: "#9c2f2f"
+    color: "#eda0a0"
   },
   buddyArtWrap: {
     alignItems: "center",
@@ -1921,7 +1999,7 @@ const styles = StyleSheet.create({
     width: 72
   },
   buddyBeePodActive: {
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     borderWidth: 2
   },
   buddyBugPod: {
@@ -1944,7 +2022,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(255,255,255,0.10)",
     borderColor: "rgba(255,255,255,0.24)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 1,
     paddingVertical: 8
   },
@@ -1954,7 +2032,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   buddyCard: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(215,189,87,0.72)",
     borderRadius: 16,
     borderWidth: 1,
@@ -2008,13 +2086,13 @@ const styles = StyleSheet.create({
     gap: 7
   },
   buddyHeaderSwitchButton: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 4
   },
   buddyHeaderSwitchText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 9,
     fontWeight: "900"
   },
@@ -2024,9 +2102,9 @@ const styles = StyleSheet.create({
     gap: 2
   },
   buddyControlBadge: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     paddingHorizontal: 8,
@@ -2055,20 +2133,20 @@ const styles = StyleSheet.create({
   buddyControlPanel: {
     backgroundColor: "rgba(249,251,247,0.08)",
     borderColor: "rgba(215,189,87,0.32)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 7,
     padding: 10
   },
   buddyMessage: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 11,
     fontWeight: "900"
   },
   buddyHelpButton: {
     backgroundColor: "rgba(249,251,247,0.14)",
     borderColor: "rgba(249,251,247,0.28)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 9,
     paddingVertical: 7
@@ -2080,25 +2158,25 @@ const styles = StyleSheet.create({
   },
   buddyHelpClose: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
-    borderRadius: 10,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     marginTop: 12,
     paddingVertical: 11
   },
   buddyHelpCloseText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
   buddyHelpLead: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 18
   },
   buddyHelpModal: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 16,
     borderWidth: 1,
     gap: 8,
@@ -2106,7 +2184,7 @@ const styles = StyleSheet.create({
     padding: 16
   },
   buddyHelpNote: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 12,
     fontWeight: "900",
     lineHeight: 17
@@ -2124,44 +2202,44 @@ const styles = StyleSheet.create({
   },
   buddyHelpSteps: {
     backgroundColor: "rgba(249,251,247,0.08)",
-    borderRadius: 12,
+    borderRadius: 18,
     gap: 4,
     padding: 10
   },
   buddyHelpTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 18,
     fontWeight: "900"
   },
   buddyLogBox: {
     backgroundColor: "rgba(105,200,141,0.12)",
     borderColor: "rgba(105,200,141,0.35)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 3,
     padding: 9
   },
   buddyLogText: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 16
   },
   buddyLogTitle: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 12,
     fontWeight: "900"
   },
   buddyLoopBox: {
     backgroundColor: "rgba(249,251,247,0.08)",
     borderColor: "rgba(215,189,87,0.32)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 6,
     padding: 9
   },
   buddyLoopStep: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 11,
     fontWeight: "800"
   },
@@ -2169,7 +2247,7 @@ const styles = StyleSheet.create({
     gap: 3
   },
   buddyLoopTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2178,9 +2256,9 @@ const styles = StyleSheet.create({
   },
   buddyDropdownAction: {
     alignItems: "center",
-    backgroundColor: "#f9fbf7",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "rgba(215,189,87,0.28)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,
@@ -2194,9 +2272,9 @@ const styles = StyleSheet.create({
   },
   buddyDropdownButton: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderColor: "rgba(249,251,247,0.24)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2207,7 +2285,7 @@ const styles = StyleSheet.create({
     opacity: 0.55
   },
   buddyDropdownMeta: {
-    color: "#294034",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900"
   },
@@ -2215,25 +2293,25 @@ const styles = StyleSheet.create({
     gap: 5
   },
   buddyDropdownText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   buddyTaskBox: {
     backgroundColor: "rgba(215,189,87,0.13)",
     borderColor: "rgba(215,189,87,0.38)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     gap: 5,
     padding: 8
   },
   buddyTaskFill: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
     height: "100%"
   },
   buddyTaskMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 10,
     fontWeight: "800"
   },
@@ -2252,14 +2330,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(249,251,247,0.12)",
     borderColor: "rgba(215,189,87,0.35)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,
     padding: 6
   },
   buddyMasteryMiniMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 10,
     fontWeight: "800"
   },
@@ -2268,18 +2346,18 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   buddyMasteryMiniTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 11,
     fontWeight: "900"
   },
   buddyMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2
   },
   buddyMissionLabel: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 10,
     fontWeight: "900"
   },
@@ -2290,20 +2368,20 @@ const styles = StyleSheet.create({
     marginTop: 6
   },
   buddyMissionStars: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 13,
     fontWeight: "900",
     letterSpacing: 1
   },
   buddyPrimaryAction: {
-    borderRadius: 12,
+    borderRadius: 18,
     overflow: "hidden"
   },
   buddyPrimaryIcon: {
     marginRight: 8
   },
   buddyPrimaryImage: {
-    borderRadius: 12
+    borderRadius: 18
   },
   buddyPrimaryImageWrap: {
     alignItems: "center",
@@ -2313,13 +2391,13 @@ const styles = StyleSheet.create({
     paddingVertical: 9
   },
   buddyPrimaryLabel: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     textTransform: "uppercase"
   },
   buddyPrimaryText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
@@ -2331,7 +2409,7 @@ const styles = StyleSheet.create({
     width: 60
   },
   buddyProgressText: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 3
@@ -2339,18 +2417,18 @@ const styles = StyleSheet.create({
   buddyRestBox: {
     backgroundColor: "rgba(105,200,141,0.12)",
     borderColor: "rgba(105,200,141,0.35)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 10
   },
   buddyRestText: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2
   },
   buddyRestTitle: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 13,
     fontWeight: "900"
   },
@@ -2358,7 +2436,7 @@ const styles = StyleSheet.create({
   buddySceneHint: {
     backgroundColor: "rgba(215,189,87,0.14)",
     borderColor: "rgba(215,189,87,0.32)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 9
   },
@@ -2369,7 +2447,7 @@ const styles = StyleSheet.create({
     lineHeight: 17
   },
   buddySparkOne: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
     height: 8,
     left: 15,
@@ -2379,7 +2457,7 @@ const styles = StyleSheet.create({
     width: 8
   },
   buddySparkThree: {
-    backgroundColor: "#f9fbf7",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     bottom: 17,
     height: 6,
@@ -2399,7 +2477,7 @@ const styles = StyleSheet.create({
     width: 10
   },
   buddyStatus: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 1
@@ -2411,7 +2489,7 @@ const styles = StyleSheet.create({
     marginTop: 1
   },
   buddyStatusIcon: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -2430,7 +2508,7 @@ const styles = StyleSheet.create({
     gap: 5
   },
   buddyMeterLabel: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 10,
     fontWeight: "900",
     width: 48
@@ -2443,11 +2521,11 @@ const styles = StyleSheet.create({
     overflow: "hidden"
   },
   buddyMeterValue: {
-    color: "#d7bd57",
-    fontSize: 10,
+    color: "#ffd95e",
+    fontSize: 12,
     fontWeight: "900",
     textAlign: "right",
-    width: 24
+    width: 52
   },
   buddyName: {
     color: "#ffffff",
@@ -2455,13 +2533,13 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   buddySwitchButton: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     paddingHorizontal: 9,
     paddingVertical: 7
   },
   buddySwitchText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -2472,8 +2550,8 @@ const styles = StyleSheet.create({
     padding: 18
   },
   buddyPopupModal: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 18,
     borderWidth: 1,
     gap: 12,
@@ -2497,7 +2575,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   buddyPopupKicker: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 11,
     fontWeight: "900",
     textTransform: "uppercase"
@@ -2509,15 +2587,15 @@ const styles = StyleSheet.create({
     lineHeight: 24
   },
   buddyPopupBody: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 14,
     fontWeight: "700",
     lineHeight: 20
   },
   buddyPopupPrimary: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
-    borderRadius: 10,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     flex: 1,
     justifyContent: "center",
     minHeight: 44,
@@ -2525,7 +2603,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11
   },
   buddyPopupPrimaryText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900",
     textAlign: "center"
@@ -2552,7 +2630,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(249,251,247,0.1)",
     borderColor: "rgba(249,251,247,0.24)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     justifyContent: "center",
@@ -2569,7 +2647,7 @@ const styles = StyleSheet.create({
   buddyPopupDanger: {
     alignItems: "center",
     backgroundColor: "#ff5c5c",
-    borderRadius: 10,
+    borderRadius: 18,
     flex: 1,
     justifyContent: "center",
     minHeight: 44,
@@ -2590,8 +2668,8 @@ const styles = StyleSheet.create({
     gap: 9
   },
   buddySelectModal: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 18,
     borderWidth: 1,
     padding: 14
@@ -2604,12 +2682,12 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   buddySelectTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 18,
     fontWeight: "900"
   },
   buddySelectMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 3
@@ -2646,11 +2724,11 @@ const styles = StyleSheet.create({
   },
   buddySelectCardActive: {
     backgroundColor: "rgba(215,189,87,0.18)",
-    borderColor: "#d7bd57"
+    borderColor: "rgba(255,208,80,0.6)"
   },
   buddySelectBugWrap: {
     alignItems: "center",
-    backgroundColor: "#f9fbf7",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 14,
     borderWidth: 2,
     height: 82,
@@ -2667,28 +2745,28 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   buddySelectLevel: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 2
   },
   buddySelectBonus: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 10,
     fontWeight: "800",
     lineHeight: 14,
     marginTop: 3
   },
   buddySelectNext: {
-    color: "#69c88d",
+    color: "#a4e9bf",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2
   },
   buddySelectActivePill: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 9,
     fontWeight: "900",
     overflow: "hidden",
@@ -2701,8 +2779,8 @@ const styles = StyleSheet.create({
   },
   buddyTimerRing: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.72)",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(20,51,42,0.72)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 2,
     bottom: -2,
@@ -2729,7 +2807,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   buddyTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2741,9 +2819,9 @@ const styles = StyleSheet.create({
     overflow: "hidden"
   },
   squadMasteryCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#cddfd3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 8,
     marginBottom: 12,
@@ -2755,12 +2833,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   squadMasteryTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   squadMasteryMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -2769,9 +2847,9 @@ const styles = StyleSheet.create({
   },
   squadMasteryItem: {
     alignItems: "center",
-    backgroundColor: "#f3f8f1",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 8,
@@ -2783,19 +2861,19 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   squadMasteryName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   squadMasteryDetail: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 1
   },
   squadMasteryTrack: {
-    backgroundColor: "#dbe8de",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     height: 5,
     marginTop: 5,
     overflow: "hidden"
@@ -2809,12 +2887,12 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   squadMasteryLevel: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
   squadMasteryRole: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900"
   },
@@ -2830,7 +2908,7 @@ const styles = StyleSheet.create({
   bugLampIcon: {
     alignItems: "center",
     backgroundColor: "#f1d36b",
-    borderColor: "#fff4b0",
+    borderColor: "rgba(245,221,71,0.55)",
     borderRadius: 999,
     borderWidth: 2,
     height: 42,
@@ -2838,7 +2916,7 @@ const styles = StyleSheet.create({
     width: 42
   },
   bugLampIconText: {
-    color: "#2c2207",
+    color: "#3b2300",
     fontSize: 20,
     fontWeight: "900"
   },
@@ -2855,12 +2933,12 @@ const styles = StyleSheet.create({
   },
   bugLampButton: {
     backgroundColor: "#f1d36b",
-    borderRadius: 8,
+    borderRadius: 18,
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   bugLampButtonText: {
-    color: "#2c2207",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2872,9 +2950,9 @@ const styles = StyleSheet.create({
   },
   stage: {
     alignItems: "center",
-    backgroundColor: "#edf6ea",
-    borderColor: "#d0dfcf",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexWrap: "wrap",
     flexDirection: "row",
@@ -2888,8 +2966,8 @@ const styles = StyleSheet.create({
   },
   stageTierItem: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     borderWidth: 3,
     height: 72,
     justifyContent: "center",
@@ -2899,7 +2977,7 @@ const styles = StyleSheet.create({
   },
   stageTierItemActive: {
     elevation: 4,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.16,
     shadowRadius: 6
@@ -2915,7 +2993,7 @@ const styles = StyleSheet.create({
   },
   stageMedal: {
     alignItems: "center",
-    borderRadius: 7,
+    borderRadius: 12,
     borderWidth: 1,
     bottom: -7,
     height: 20,
@@ -2933,9 +3011,9 @@ const styles = StyleSheet.create({
   },
   tierToggle: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2944,21 +3022,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12
   },
   tierToggleText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   rankingCard: {
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     gap: 10,
     padding: 14
   },
   dexCard: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#cddfd3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -2970,12 +3048,12 @@ const styles = StyleSheet.create({
     flex: 1
   },
   dexTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900"
   },
   dexMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "900",
     marginTop: 2
@@ -2985,35 +3063,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 6
   },
-  dexBugJar: {
-    alignItems: "center",
-    width: 42
-  },
-  dexBugJarLid: {
-    backgroundColor: "#6d5441",
-    borderColor: "#3e2e24",
-    borderRadius: 5,
-    borderWidth: 1,
-    height: 7,
-    marginBottom: -2,
-    width: 28,
-    zIndex: 2
-  },
-  dexBugSlot: {
-    alignItems: "center",
-    backgroundColor: "rgba(220,244,250,0.62)",
-    borderColor: "rgba(16,32,24,0.16)",
-    borderBottomLeftRadius: 14,
-    borderBottomRightRadius: 14,
-    borderRadius: 10,
-    borderWidth: 2,
-    height: 46,
-    justifyContent: "center",
-    overflow: "hidden",
-    width: 46
-  },
   dexBugJarShine: {
-    backgroundColor: "rgba(255,255,255,0.52)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: 28,
     left: 7,
@@ -3022,25 +3073,11 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "9deg" }],
     width: 5
   },
-  dexBugJarBase: {
-    backgroundColor: "rgba(41,67,56,0.18)",
-    borderRadius: 999,
-    bottom: 4,
-    height: 4,
-    left: 8,
-    position: "absolute",
-    right: 8
-  },
-  dexEmptySlot: {
-    color: "#8ca099",
-    fontSize: 18,
-    fontWeight: "900"
-  },
   workshopCard: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
@@ -3049,7 +3086,7 @@ const styles = StyleSheet.create({
     padding: 10
   },
   workshopImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 86,
     width: 86
   },
@@ -3063,22 +3100,22 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   workshopBody: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
     marginTop: 3
   },
   workshopCta: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 6
   },
   missionCard: {
-    backgroundColor: "#102018",
-    borderColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 12,
     padding: 14
@@ -3095,7 +3132,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   missionWeek: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 2
@@ -3104,8 +3141,8 @@ const styles = StyleSheet.create({
     gap: 9
   },
   missionItem: {
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     padding: 10
   },
   missionLine: {
@@ -3115,28 +3152,28 @@ const styles = StyleSheet.create({
     gap: 8
   },
   missionName: {
-    color: "#102018",
+    color: "#ffffff",
     flex: 1,
     fontSize: 13,
     fontWeight: "900"
   },
   missionCount: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
   missionDone: {
-    color: "#15724f"
+    color: "#94fad1"
   },
   missionTrack: {
-    backgroundColor: "#dbe8de",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     height: 8,
     marginTop: 7,
     overflow: "hidden"
   },
   missionFill: {
-    backgroundColor: "#15724f",
+    backgroundColor: "#128255",
     height: "100%"
   },
   missionClaimWrap: {
@@ -3144,8 +3181,8 @@ const styles = StyleSheet.create({
   },
   missionClaimButton: {
     alignSelf: "flex-start",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     marginTop: 8,
     paddingHorizontal: 10,
     paddingVertical: 7
@@ -3157,34 +3194,34 @@ const styles = StyleSheet.create({
   },
   missionBonusButton: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 9
   },
   missionBonusText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   missionReward: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 6
   },
   missionError: {
-    color: "#b9382f",
+    color: "#f1a39d",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 6
   },
   reportCard: {
     alignItems: "center",
-    backgroundColor: "#eaf7f0",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderColor: "#8cc5aa",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -3194,9 +3231,9 @@ const styles = StyleSheet.create({
   },
   reportBug: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#b9dcca",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 62,
     justifyContent: "center",
@@ -3207,19 +3244,19 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   reportTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
   reportBody: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
     marginTop: 2
   },
   reportCta: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     maxWidth: 58,
@@ -3227,9 +3264,9 @@ const styles = StyleSheet.create({
   },
   wikiCard: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#cddfd3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -3237,7 +3274,7 @@ const styles = StyleSheet.create({
     padding: 12
   },
   wikiImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 58,
     width: 82
   },
@@ -3246,19 +3283,19 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   wikiTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
   wikiBody: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
     marginTop: 2
   },
   wikiCta: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -3283,7 +3320,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   rankingColumnLabel: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -3294,7 +3331,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   rank: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     width: 24
@@ -3308,7 +3345,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   rankingPoints: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     textAlign: "right",

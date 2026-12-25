@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Animated, BackHandler, Image, ImageSourcePropType, ImageStyle, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
-import { MotionPressable, PopIn } from "../components/motion";
+import { Animated, BackHandler, Image, ImageSourcePropType, ImageStyle, Modal, Platform, Pressable, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import { Text } from "../components/AppText";
+import { BugLoader, BusyText } from "../components/loading";
+import { Chevron, LeafBurst, MotionPressable, PopIn } from "../components/motion";
+import { useGardenNight } from "../components/GardenWorld";
+import { FloatingText, Sparks } from "../components/minigames/gameUi";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugJarArt } from "../components/BugJarArt";
 import { BugSwatterHit, playBugSwatterFeedback } from "../components/BugSwatterHit";
@@ -36,6 +40,7 @@ import {
   submitBugSmashDuelScore,
   subscribeBugSmashDuel
 } from "../services/bugSmashDuelService";
+import { vibrate } from "../services/feelPreferences";
 import { bugDexEntryName, rarityLabel, useI18n } from "../services/i18n";
 import { dismissPresentedNotificationsForTarget } from "../services/notificationService";
 import { presenceLabel } from "../services/presenceService";
@@ -63,21 +68,19 @@ type Props = {
   onUserUpdated?: (user: User) => void;
 };
 
-const duelHeroImage = require("../../assets/generated/bug-smash-duel-concept.jpg");
+const duelHeroImage = require("../../assets/games/kaart_duel.jpg");
 const squadJarImage = require("../../assets/generated/bug-squad-empty-jar-hd.png");
-const trainingModeImage = require("../../assets/generated/arena-training-mode-hd.jpg");
-const soloCampaignImage = require("../../assets/generated/solo-duel-campaign-hd.jpg");
+const soloCampaignImage = require("../../assets/games/kaart_solo.jpg");
 const soloPowerupLampImage = require("../../assets/generated/solo-powerup-lamp-hd.jpg");
 const soloPowerupSprayImage = require("../../assets/generated/bugspray-hd.png");
 const soloPowerupBombImage = require("../../assets/generated/solo-powerup-bomb-hd.jpg");
-const arcadeShowcaseImage = require("../../assets/generated/arcade-showcase.png");
-const bugTowerImage = require("../../assets/minigames/bug-tower/bug-tower-background.png");
-const bubbleSwarmImage = require("../../assets/minigames/bubble-swarm/bubble-swarm-background.png");
-const arcadeCardArt = {
-  bugGlide: { x: 390, y: 744, width: 756, height: 744 },
-  nestDefense: { x: 768, y: 20, width: 744, height: 724 },
-  webRunner: { x: 20, y: 20, width: 724, height: 724 }
-} as const;
+const webRunnerImage = require("../../assets/games/kaart_rennen.jpg");
+const nestDefenseImage = require("../../assets/games/kaart_nest.jpg");
+const bugGlideImage = require("../../assets/games/kaart_vlieg.jpg");
+const arenaDayImage = require("../../assets/games/mep_dag.jpg");
+const arenaNightImage = require("../../assets/games/mep_nacht.jpg");
+const bugTowerImage = require("../../assets/games/kaart_toren.jpg");
+const bubbleSwarmImage = require("../../assets/games/kaart_bubbel.jpg");
 const soloBossImages = {
   1: require("../../assets/generated/solo-boss-stag-hd.png"),
   2: require("../../assets/generated/solo-boss-mantis-hd.png"),
@@ -198,7 +201,7 @@ const raritySortOrder: Record<BugDexRarity, number> = {
 const mythicSpecials: Record<string, MythicSpecialSpec> = {
   "koningin-alexandravlinder": {
     animationStyle: "pulse",
-    color: "#60a5fa",
+    color: "#8fc1ff",
     freezeMs: 1150,
     kind: "royal_freeze",
     label: "Royal Freeze",
@@ -206,21 +209,21 @@ const mythicSpecials: Record<string, MythicSpecialSpec> = {
   },
   "zonsondergangsmot": {
     animationStyle: "orb",
-    color: "#f97316",
+    color: "#ffbd8f",
     kind: "prism_chain",
     label: "Prism Chain",
     symbol: "PRM"
   },
   "picasso-wants": {
     animationStyle: "pulse",
-    color: "#22c55e",
+    color: "#97f7ba",
     kind: "pattern_break",
     label: "Pattern Break",
     symbol: "ART"
   },
   "roze-esdoornmot": {
     animationStyle: "orb",
-    color: "#f472b6",
+    color: "#ff8fc9",
     freezeMs: 900,
     kind: "candy_slow",
     label: "Candy Slow",
@@ -235,7 +238,7 @@ const mythicSpecials: Record<string, MythicSpecialSpec> = {
   },
   "doornbloembidsprinkhaan": {
     animationStyle: "slash",
-    color: "#fb7185",
+    color: "#ff8f9f",
     kind: "bloom_blade",
     label: "Bloom Blade",
     symbol: "CUT"
@@ -249,7 +252,7 @@ const mythicSpecials: Record<string, MythicSpecialSpec> = {
   },
   "glorieuze-scarabee": {
     animationStyle: "pulse",
-    color: "#38bdf8",
+    color: "#8fddff",
     freezeMs: 760,
     kind: "mirror_guard",
     label: "Mirror Guard",
@@ -385,6 +388,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
   const comboRef = useRef(0);
   const hitCountsRef = useRef<Record<string, number>>({});
   const hitFeedbackValues = useRef(new Map<string, Animated.Value>()).current;
+  const arenaNight = useGardenNight();
+  const [catchBursts, setCatchBursts] = useState<CatchBurst[]>([]);
+  const catchBurstId = useRef(0);
   const helperCooldownAtRef = useRef<Record<string, number>>({});
   const helperImpactIdRef = useRef(0);
   const frozenTargetsRef = useRef<Record<string, FrozenTarget>>({});
@@ -447,6 +453,7 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     comboRef.current = 0;
     hitCountsRef.current = {};
     hitFeedbackValues.clear();
+    setCatchBursts([]);
     helperCooldownAtRef.current = {};
     frozenTargetsRef.current = {};
     targetTimeOffsetsRef.current = {};
@@ -1149,7 +1156,14 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     comboRef.current = catchAt - lastCatchAtRef.current <= assist.comboGraceMs ? comboRef.current + 1 : 1;
     lastCatchAtRef.current = catchAt;
     caughtBugIdsRef.current = caughtBugIdsRef.current.includes(bugId) ? caughtBugIdsRef.current : [...caughtBugIdsRef.current, bugId];
+    const scoreBefore = scoreRef.current;
     scoreRef.current += scoreByRarity[entry.rarity] + soloBossScoreBonus(bossLevel) + bossBreakBonus + duelCatchBonusPoints(entry.rarity, bugId, assist) + duelComboBonusPoint(comboRef.current, assist.comboBonusEvery);
+    const place = collectVisibleTargets(runningDuel, timestamp, [], assist, frozenTargetsRef.current, targetTimeOffsetsRef.current, soloCampaign).find((target) => target.bugId === bugId)?.motion;
+    if (place) {
+      const burst = { color: rarityColors[entry.rarity], id: catchBurstId.current += 1, points: Math.round(scoreRef.current - scoreBefore), x: place.x, y: place.y };
+      setCatchBursts((current) => [...current.slice(-5), burst]);
+    }
+    if (source !== "helper") vibrate("success");
     if (bossTap.notice) setSoloRewardNotice(bossTap.notice);
     else if (bossBreakBonus > 0) setSoloRewardNotice(`Boss break +${bossBreakBonus}`);
     setCaughtBugIds(caughtBugIdsRef.current);
@@ -1801,20 +1815,22 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
             <Text style={styles.gameScore}>{soloCampaign ? t("duel.yourCampaignScore", { score: gameScore, target: soloCampaign.targetScore }) : t("duel.yourScore", { score: gameScore })}</Text>
           </View>
           <Text style={styles.gameTimer}>{remainingSeconds}s</Text>
-          <View style={styles.gameHudPlayer}>
-            <Text style={styles.gameOpponent} numberOfLines={1}>{trainingDuel ? soloCampaign ? t("duel.soloPcScore", { score: soloPcScore, target: soloCampaign.targetScore }) : t("duel.trainingNoRewardsShort") : opponentLabel(gameDuel, user)}</Text>
+          <View style={[styles.gameHudPlayer, styles.gameHudRight]}>
+            <Text style={[styles.gameOpponent, styles.gameHudNote]} numberOfLines={2}>{trainingDuel ? soloCampaign ? t("duel.soloPcScore", { score: soloPcScore, target: soloCampaign.targetScore }) : t("duel.trainingNoRewardsShort") : opponentLabel(gameDuel, user)}</Text>
             {trainingDuel ? (
-              <Pressable style={styles.gameExitButton} onPress={returnToArenaHome}>
-                <Text style={styles.gameExitText}>x</Text>
-              </Pressable>
+              <MotionPressable style={styles.gameExitButton} onPress={returnToArenaHome}>
+                <Text style={styles.gameExitText}>×</Text>
+              </MotionPressable>
             ) : null}
           </View>
         </View>
         <View style={styles.fullscreenArena}>
+          <View pointerEvents="none" style={styles.arenaBack}><Image fadeDuration={0} resizeMode="cover" source={arenaNight ? arenaNightImage : arenaDayImage} style={styles.arenaPicture} /></View>
           {countdown > 0 ? (
-            <Text style={styles.countdown}>{countdown}</Text>
+            <CountdownNumber value={countdown} />
           ) : trainingDuel && runSubmitted ? (
-            <View style={styles.trainingResult}>
+            <PopIn style={styles.trainingResult}>
+              <View style={styles.resultBurst}><LeafBurst colors={["#ffd23f", "#ff6a3d", "#ffffff", "#3ddc84", "#5da8ff"]} count={!soloCampaign || soloCampaignWon ? 26 : 8} /></View>
               <Text style={styles.trainingResultTitle}>{soloCampaign ? soloCampaignComplete ? t("duel.soloComplete") : soloCampaignWon ? t("duel.soloWin") : t("duel.soloLoss") : t("duel.trainingDone")}</Text>
               <Text style={styles.trainingResultScore}>{t("duel.yourScore", { score: gameScore })}</Text>
               <Text style={styles.trainingResultBody}>{soloCampaign ? t("duel.soloResultBody", { pc: soloCampaign.pcScore, target: soloCampaign.targetScore }) : t("duel.trainingNoRewards")}</Text>
@@ -1826,28 +1842,28 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                   <Text style={styles.soloRewardText}>{soloRewardNotice}</Text>
                 </View>
               ) : null}
-              <Pressable style={sharedStyles.button} onPress={soloCampaign ? handleSoloCampaignResultAction : startTraining}>
+              <MotionPressable style={sharedStyles.button} onPress={soloCampaign ? handleSoloCampaignResultAction : startTraining}>
                 <Text style={sharedStyles.buttonText}>{soloCampaign ? soloCampaignComplete ? t("duel.soloRestart") : soloCampaignWon ? t("duel.soloNextWave") : soloCampaignLives > 1 ? t("duel.soloRetryWave") : t("duel.soloRetry") : t("duel.trainingRetry")}</Text>
-              </Pressable>
-              <Pressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
+              </MotionPressable>
+              <MotionPressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
-              </Pressable>
-            </View>
+              </MotionPressable>
+            </PopIn>
           ) : isRunning(gameDuel, now) ? (
             <>
               {renderTargets(gameDuel, now, caughtBugIds, hitCounts, assist, hitFeedbackValues, frozenTargetsRef.current, targetTimeOffsetsRef.current, hitBug, soloSprayHeld, soloCampaign)}
-              {renderHelperImpacts(helperImpacts)}
+              {renderHelperImpacts(helperImpacts)}<CatchBursts bursts={catchBursts} />
               {renderHelperTowers(activeSquadBonuses, helperCooldownAtRef.current, now, t)}
               {soloCampaign && (
                 <View style={styles.soloPowerupGameBar}>
-                  <Pressable disabled={!canUseSoloSprayInGame || soloSprayHeld} style={[styles.soloPowerupGameButton, !canUseSoloSprayInGame && styles.soloPowerupDisabled, soloSprayHeld && styles.soloSprayActive]} onPress={() => void startSoloSpray()}>
+                  <MotionPressable disabled={!canUseSoloSprayInGame || soloSprayHeld} style={[styles.soloPowerupGameButton, !canUseSoloSprayInGame && styles.soloPowerupDisabled, soloSprayHeld && styles.soloSprayActive]} onPress={() => void startSoloSpray()}>
                     <BugSprayIcon compact style={styles.soloPowerupGameIcon} />
                     <Text style={styles.soloPowerupGameText}>{soloSprayHeld ? t("duel.powerupSprayHeld", { seconds: lampFocusSeconds }) : lampFocusActive ? t("duel.powerupLampActive", { seconds: lampFocusSeconds }) : t("duel.powerupLampShort", { count: soloPowerups.lampFocusCharges })}</Text>
-                  </Pressable>
-                  <Pressable disabled={!canUseSoloBugBombInGame} style={[styles.soloPowerupGameButton, !canUseSoloBugBombInGame && styles.soloPowerupDisabled]} onPress={() => void useSoloBugBombNow(gameDuel, Date.now())}>
+                  </MotionPressable>
+                  <MotionPressable disabled={!canUseSoloBugBombInGame} style={[styles.soloPowerupGameButton, !canUseSoloBugBombInGame && styles.soloPowerupDisabled]} onPress={() => void useSoloBugBombNow(gameDuel, Date.now())}>
                     <Image accessibilityIgnoresInvertColors resizeMode="cover" source={soloPowerupBombImage} style={styles.soloPowerupGameIcon} />
                     <Text style={styles.soloPowerupGameText}>{soloBombPrimed ? t("duel.powerupPrimed") : t("duel.powerupBombShort", { count: soloPowerups.bugBombCharges })}</Text>
-                  </Pressable>
+                  </MotionPressable>
                 </View>
               )}
               {soloBombFlash && (
@@ -1858,11 +1874,11 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               )}
             </>
           ) : (
-            <ActivityIndicator color="#d7bd57" size="large" />
+            <BugLoader />
           )}
         </View>
         <View style={styles.gameFooter}>
-          <Text style={styles.gameFooterText}>{trainingDuel ? soloCampaign ? t("duel.soloCampaignFooter", { wave: soloCampaign.wave, level: soloCampaign.level, maxWave: soloCampaignMaxWave }) : t("duel.trainingFooter") : "Kies je targets. Hoge rarity kost meer taps, maar scoort veel meer."}</Text>
+          <Text style={styles.gameFooterText}>{trainingDuel ? soloCampaign ? t("duel.soloCampaignFooter", { wave: soloCampaign.wave, level: soloCampaign.level, maxWave: soloCampaignMaxWave }) : t("duel.trainingFooter") : t("duel.gameFooter")}</Text>
         </View>
       </View>
     );
@@ -1872,9 +1888,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
     <ScrollView contentContainerStyle={styles.content} style={sharedStyles.screen} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Text style={sharedStyles.title}>{t("duel.title")}</Text>
-        <Pressable style={sharedStyles.secondaryButton} onPress={onBack}>
+        <MotionPressable style={sharedStyles.secondaryButton} onPress={onBack}>
           <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
-        </Pressable>
+        </MotionPressable>
       </View>
 
       <Image resizeMode="cover" source={duelHeroImage} style={styles.heroImage} />
@@ -1891,12 +1907,12 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 <Text style={styles.arenaSquadPreviewMeta}>{t("duel.squadSelectedCount", { count: activeSquadIds.length, max: maxActiveBugSquadSize })}</Text>
               </View>
               <View style={styles.helperHeaderActions}>
-                <Pressable accessibilityLabel={t("duel.helperInfoTitle")} style={styles.infoButton} onPress={() => setHelperInfoVisible(true)}>
+                <MotionPressable accessibilityLabel={t("duel.helperInfoTitle")} style={styles.infoButton} onPress={() => setHelperInfoVisible(true)}>
                   <Text style={styles.infoButtonText}>i</Text>
-                </Pressable>
-                <Pressable style={styles.smallButton} onPress={openSquadModal}>
+                </MotionPressable>
+                <MotionPressable style={styles.smallButton} onPress={openSquadModal}>
                   <Text style={styles.smallButtonText}>{t("duel.changeSquad")}</Text>
-                </Pressable>
+                </MotionPressable>
               </View>
             </View>
             {renderSquadJars(activeSquadIds, activeSquadBonuses, t, openSquadModal, { compact: true, masteryByBugId })}
@@ -1924,21 +1940,21 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               />
               <ArcadeModeCard
                 active={false}
-                artRect={arcadeCardArt.webRunner}
+                image={webRunnerImage}
                 title={t("arcade.webRunner.title")}
                 onPress={() => confirmRankedStart(() => { void startRandomChallenge("web_runner"); })}
                 onTrain={() => { setArcadeTrainingMode(true); setArenaMode("web_runner"); }}
               />
               <ArcadeModeCard
                 active={false}
-                artRect={arcadeCardArt.nestDefense}
+                image={nestDefenseImage}
                 title={t("arcade.nestDefense.title")}
                 onPress={() => confirmRankedStart(() => { void startRandomChallenge("nest_defense"); })}
                 onTrain={() => { setArcadeTrainingMode(true); setArenaMode("nest_defense"); }}
               />
               <ArcadeModeCard
                 active={false}
-                artRect={arcadeCardArt.bugGlide}
+                image={bugGlideImage}
                 title={t("arcade.bugGlide.title")}
                 onPress={() => confirmRankedStart(() => { void startRandomChallenge("bug_glide"); })}
                 onTrain={() => { setArcadeTrainingMode(true); setArenaMode("bug_glide"); }}
@@ -1959,11 +1975,11 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               />
             </View>
             <View style={styles.arenaUtilityRow}>
-              <Pressable style={styles.arenaUtilityButton} onPress={() => setArenaMode("solo")}>
+              <MotionPressable style={styles.arenaUtilityButton} onPress={() => setArenaMode("solo")}>
                 <Image accessibilityIgnoresInvertColors resizeMode="cover" source={soloCampaignImage} style={styles.arenaUtilityImage} />
                 <Text style={styles.arenaUtilityTitle}>{t("duel.soloCampaignTitle")}</Text>
                 <Text style={styles.arenaUtilityAction}>{t("duel.soloCampaignAction")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
             {challengeNotice ? <Text style={styles.noticeText}>{challengeNotice}</Text> : null}
           </View>
@@ -1975,13 +1991,13 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <View style={styles.trainingCopy}>
                 <View style={styles.trainingTitleRow}>
                   <Text style={styles.trainingTitle}>{t("duel.trainingTitle")}</Text>
-                  <Text style={styles.trainingBadge}>Practice</Text>
+                  <Text style={styles.trainingBadge}>{t("game.train")}</Text>
                 </View>
                 <Text style={styles.trainingBody}>{t("duel.trainingBody")}</Text>
               </View>
-              <Pressable style={({ pressed }) => [styles.trainingButton, pressed && styles.trainingButtonPressed]} onPress={startTraining}>
+              <MotionPressable style={({ pressed }) => [styles.trainingButton, pressed && styles.trainingButtonPressed]} onPress={startTraining}>
                 <Text style={styles.trainingButtonText}>{t("duel.trainingAction")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
           )}
@@ -2007,9 +2023,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                       <Text style={styles.soloPowerupName}>{t("duel.powerupLamp")}</Text>
                       <Text style={styles.soloPowerupMeta}>{lampFocusActive ? t("duel.powerupLampActive", { seconds: lampFocusSeconds }) : t("duel.powerupLampMeta", { count: soloPowerups.lampFocusCharges })}</Text>
                     </View>
-                    <Pressable disabled style={[styles.soloPowerupUseButton, styles.soloPowerupDisabled]}>
+                    <MotionPressable disabled style={[styles.soloPowerupUseButton, styles.soloPowerupDisabled]}>
                       <Text style={styles.soloPowerupUseText}>{t("duel.powerupHold")}</Text>
-                    </Pressable>
+                    </MotionPressable>
                   </View>
                   <View style={styles.soloPowerupItem}>
                     <Image accessibilityIgnoresInvertColors resizeMode="cover" source={soloPowerupBombImage} style={styles.soloPowerupImage} />
@@ -2017,16 +2033,16 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                       <Text style={styles.soloPowerupName}>{t("duel.powerupBomb")}</Text>
                       <Text style={styles.soloPowerupMeta}>{soloBombPrimed ? t("duel.powerupBombPrimed") : t("duel.powerupBombMeta", { count: soloPowerups.bugBombCharges })}</Text>
                     </View>
-                    <Pressable disabled={soloPowerups.bugBombCharges <= 0 || soloBombPrimed} style={[styles.soloPowerupUseButton, (soloPowerups.bugBombCharges <= 0 || soloBombPrimed) && styles.soloPowerupDisabled]} onPress={primeSoloBugBomb}>
+                    <MotionPressable disabled={soloPowerups.bugBombCharges <= 0 || soloBombPrimed} style={[styles.soloPowerupUseButton, (soloPowerups.bugBombCharges <= 0 || soloBombPrimed) && styles.soloPowerupDisabled]} onPress={primeSoloBugBomb}>
                       <Text style={styles.soloPowerupUseText}>{soloBombPrimed ? t("duel.powerupPrimed") : t("duel.powerupUse")}</Text>
-                    </Pressable>
+                    </MotionPressable>
                   </View>
                 </View>
                 {soloRewardNotice ? <Text style={styles.soloRewardInline}>{soloRewardNotice}</Text> : null}
               </View>
-              <Pressable style={styles.soloCampaignButton} onPress={() => startSoloCampaign(soloCampaignUnlockedWave)}>
+              <MotionPressable style={styles.soloCampaignButton} onPress={() => startSoloCampaign(soloCampaignUnlockedWave)}>
                 <Text style={styles.soloCampaignButtonText}>{soloCampaignUnlockedWave > 1 ? t("duel.soloContinueAction") : t("duel.soloCampaignAction")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
           )}
@@ -2056,21 +2072,21 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.incomingBody}>{t("duel.incomingBody", { name: activeDuel.fromUserName })}</Text>
               {opponentScore ? <Text style={styles.resultLine}>{activeDuel.fromUserName}: {displayDuelScore(opponentScore)}</Text> : null}
               <Text style={styles.incomingHint}>{t("duel.incomingHint")}</Text>
-              <Pressable disabled={busy} style={sharedStyles.button} onPress={() => respond(true)}>
+              <MotionPressable disabled={busy} style={sharedStyles.button} onPress={() => respond(true)}>
                 <Text style={sharedStyles.buttonText}>{t("duel.accept")}</Text>
-              </Pressable>
-              <Pressable disabled={busy} style={sharedStyles.secondaryButton} onPress={() => respond(false)}>
+              </MotionPressable>
+              <MotionPressable disabled={busy} style={sharedStyles.secondaryButton} onPress={() => respond(false)}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("duel.decline")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           )}
 
           {activeDuel.status === "pending" && activeDuel.fromUserId === user.uid && !playerNeedsManualStart && !awaitingOpponentResult && !activeLocalStartAt && (
             <View style={styles.waitingPanel}>
               <Text style={styles.noticeText}>{t("duel.waitingForOpponent")}</Text>
-              <Pressable disabled={busy} style={sharedStyles.secondaryButton} onPress={cancel}>
+              <MotionPressable disabled={busy} style={sharedStyles.secondaryButton} onPress={cancel}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.cancel")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           )}
 
@@ -2079,9 +2095,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.startTitle}>{t("duel.readyTitle")}</Text>
               <Text style={styles.startBody}>{t("duel.asyncReadyBody", { name: opponentLabel(activeDuel, user) })}</Text>
               {opponentScore ? <Text style={styles.resultLine}>{opponentLabel(activeDuel, user)}: {displayDuelScore(opponentScore)}</Text> : null}
-              <Pressable style={sharedStyles.button} onPress={startAcceptedDuel}>
+              <MotionPressable style={sharedStyles.button} onPress={startAcceptedDuel}>
                 <Text style={sharedStyles.buttonText}>{t("duel.startNow")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           )}
 
@@ -2091,9 +2107,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.noticeText}>{t("duel.waitingResultBody", { name: opponentLabel(activeDuel, user) })}</Text>
               <Text style={styles.resultLine}>{t("duel.yourScore", { score: activeDuelScore })}</Text>
               {canRetryOwnDuelScore ? (
-                <Pressable style={sharedStyles.button} onPress={retryOwnDuelScore}>
+                <MotionPressable style={sharedStyles.button} onPress={retryOwnDuelScore}>
                   <Text style={sharedStyles.buttonText}>{t("duel.retryLowScore", { score: duelRetryScoreThreshold })}</Text>
-                </Pressable>
+                </MotionPressable>
               ) : null}
             </View>
           )}
@@ -2105,16 +2121,17 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 <Text style={styles.scoreText}>{opponentScore ? `${opponentLabel(activeDuel, user)}: ${displayDuelScore(opponentScore)}` : t("duel.waitingScore")}</Text>
               </View>
               {!activeArcadeMode && <View style={styles.arena}>
+                <View pointerEvents="none" style={styles.arenaBack}><Image fadeDuration={0} resizeMode="cover" source={arenaNight ? arenaNightImage : arenaDayImage} style={styles.arenaPicture} /></View>
                 {countdown > 0 ? (
-                  <Text style={styles.countdown}>{countdown}</Text>
+                  <CountdownNumber value={countdown} />
                 ) : isRunning(playableDuel, now) ? (
                   <>
                     {renderTargets(playableDuel, now, caughtBugIds, hitCounts, assist, hitFeedbackValues, frozenTargetsRef.current, targetTimeOffsetsRef.current, hitBug)}
-                    {renderHelperImpacts(helperImpacts)}
+                    {renderHelperImpacts(helperImpacts)}<CatchBursts bursts={catchBursts} />
                     {renderHelperTowers(activeSquadBonuses, helperCooldownAtRef.current, now, t)}
                   </>
                 ) : (
-                  <ActivityIndicator color="#d7bd57" size="large" />
+                  <BugLoader />
                 )}
               </View>}
             </>
@@ -2127,13 +2144,13 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.resultLine}>{activeDuel.fromUserName}: {displayDuelScore(activeDuel.scores?.[activeDuel.fromUserId])}</Text>
               <Text style={styles.resultLine}>{activeDuel.toUserName}: {displayDuelScore(activeDuel.scores?.[activeDuel.toUserId])}</Text>
               {activeDuel.status === "completed" && isDuelParticipant(activeDuel, user) && !(activeDuel.rewardClaimedBy ?? []).includes(user.uid) && (
-                <Pressable disabled={busy} style={sharedStyles.button} onPress={claimReward}>
-                  <Text style={sharedStyles.buttonText}>{busy ? "..." : duelClaimButtonLabel(activeDuel, user, t)}</Text>
-                </Pressable>
+                <MotionPressable disabled={busy} style={sharedStyles.button} onPress={claimReward}>
+                  <BusyText busy={Boolean(busy)} style={sharedStyles.buttonText}>{duelClaimButtonLabel(activeDuel, user, t)}</BusyText>
+                </MotionPressable>
               )}
-              <Pressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
+              <MotionPressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           )}
         </View>
@@ -2143,12 +2160,12 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
         <View style={styles.bonusHeader}>
           <Text style={styles.cardTitle}>{t("duel.bonusTitle")}</Text>
           <View style={styles.helperHeaderActions}>
-            <Pressable accessibilityLabel={t("duel.helperInfoTitle")} style={styles.infoButton} onPress={() => setHelperInfoVisible(true)}>
+            <MotionPressable accessibilityLabel={t("duel.helperInfoTitle")} style={styles.infoButton} onPress={() => setHelperInfoVisible(true)}>
               <Text style={styles.infoButtonText}>i</Text>
-            </Pressable>
-            <Pressable style={styles.smallButton} onPress={openSquadModal}>
+            </MotionPressable>
+            <MotionPressable style={styles.smallButton} onPress={openSquadModal}>
               <Text style={styles.smallButtonText}>{t("duel.changeSquad")}</Text>
-            </Pressable>
+            </MotionPressable>
           </View>
         </View>
         {renderSquadJars(activeSquadIds, activeSquadBonuses, t, openSquadModal, { masteryByBugId })}
@@ -2163,15 +2180,15 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 <Text style={styles.cardTitle}>{t("duel.changeSquad")}</Text>
                 <Text style={styles.modalCounter}>{t("duel.squadSelectedCount", { count: activeSquadIds.length, max: maxActiveBugSquadSize })}</Text>
               </View>
-              <Pressable style={styles.closeButton} onPress={() => setSquadModalVisible(false)}>
+              <MotionPressable style={styles.closeButton} onPress={() => setSquadModalVisible(false)}>
                 <Text style={styles.closeButtonText}>x</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
             <Text style={styles.modalIntro}>{t("bugdex.activeSquadHint")}</Text>
             {renderSquadJars(activeSquadIds, activeSquadBonuses, t, openSquadModal, { masteryByBugId })}
             {squadLoading ? (
               <View style={styles.modalState}>
-                <ActivityIndicator color="#15724f" />
+                <BugLoader />
                 <Text style={styles.modalStateText}>{t("duel.squadLoading")}</Text>
               </View>
             ) : squadChoiceInventory.length === 0 ? (
@@ -2191,10 +2208,10 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                     const spriteKey = helperSpriteKeyForSpec(spec.kind, spec.special);
                     const mastery = masteryByBugId[item.bugId] ?? normalizeBugMastery(item.bugId);
                     return (
-                      <Pressable
+                      <MotionPressable
                         key={item.bugId}
                         disabled={disabled || squadBusyId === item.bugId}
-                        style={[styles.squadChoice, selected && styles.squadChoiceActive, disabled && styles.disabled, { borderColor: selected ? rarityColors[entry.rarity] : "#d7e1d9" }]}
+                        style={[styles.squadChoice, selected && styles.squadChoiceActive, disabled && styles.disabled, { borderColor: selected ? rarityColors[entry.rarity] : "rgba(255,255,255,0.18)" }]}
                         onPress={() => toggleActiveSquadBug(item.bugId)}
                       >
                         <BugArtImage bugId={item.bugId} size={50} />
@@ -2210,15 +2227,15 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                         </View>
                         <Text style={[styles.squadChoiceMeta, selected && styles.squadChoiceMetaActive]} numberOfLines={2}>{squadBonusLabel(bonus.category, t)} {squadBonusValue(bonus.category, bonus.value)}</Text>
                         <Text style={[styles.squadSelectedPill, selected && styles.squadSelectedPillActive]}>{selected ? t("duel.active") : "+"}</Text>
-                      </Pressable>
+                      </MotionPressable>
                     );
                   })}
                 </View>
               </ScrollView>
             )}
-            <Pressable style={sharedStyles.button} onPress={() => setSquadModalVisible(false)}>
+            <MotionPressable style={sharedStyles.button} onPress={() => setSquadModalVisible(false)}>
               <Text style={sharedStyles.buttonText}>{t("common.done")}</Text>
-            </Pressable>
+            </MotionPressable>
           </View>
         </View>
       </Modal>
@@ -2230,9 +2247,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 <Text style={styles.cardTitle}>{t("duel.helperInfoTitle")}</Text>
                 <Text style={styles.modalIntro}>{t("duel.helperInfoIntro")}</Text>
               </View>
-              <Pressable style={styles.closeButton} onPress={() => setHelperInfoVisible(false)}>
+              <MotionPressable style={styles.closeButton} onPress={() => setHelperInfoVisible(false)}>
                 <Text style={styles.closeButtonText}>x</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
             <View style={styles.helperInfoList}>
               {helperInfoItems.map((item) => (
@@ -2242,9 +2259,9 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                 </View>
               ))}
             </View>
-            <Pressable style={sharedStyles.button} onPress={() => setHelperInfoVisible(false)}>
+            <MotionPressable style={sharedStyles.button} onPress={() => setHelperInfoVisible(false)}>
               <Text style={sharedStyles.buttonText}>{t("common.ok")}</Text>
-            </Pressable>
+            </MotionPressable>
           </View>
         </View>
       </Modal>
@@ -2254,12 +2271,12 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
             <View style={styles.startModalCard}>
               <Text style={styles.startTitle}>{t("arcade.rankedConfirmTitle")}</Text>
               <Text style={styles.startBody}>{t("arcade.rankedConfirmBody")}</Text>
-              <Pressable style={sharedStyles.button} onPress={startConfirmedRanked}>
+              <MotionPressable style={sharedStyles.button} onPress={startConfirmedRanked}>
                 <Text style={sharedStyles.buttonText}>{t("arcade.rankedConfirmStart")}</Text>
-              </Pressable>
-              <Pressable style={sharedStyles.secondaryButton} onPress={() => setRankedConfirm(null)}>
+              </MotionPressable>
+              <MotionPressable style={sharedStyles.secondaryButton} onPress={() => setRankedConfirm(null)}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.cancel")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
         </Modal>
@@ -2270,12 +2287,12 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
             <View style={styles.startModalCard}>
               <Text style={styles.startTitle}>{t("duel.readyTitle")}</Text>
               <Text style={styles.startBody}>{t("duel.asyncReadyBody", { name: opponentLabel(activeDuel, user) })}</Text>
-              <Pressable style={sharedStyles.button} onPress={startAcceptedDuel}>
+              <MotionPressable style={sharedStyles.button} onPress={startAcceptedDuel}>
                 <Text style={sharedStyles.buttonText}>{t("duel.startNow")}</Text>
-              </Pressable>
-              <Pressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
+              </MotionPressable>
+              <MotionPressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
         </Modal>
@@ -2288,13 +2305,13 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.startBody}>{t("duel.waitingResultBody", { name: opponentLabel(activeDuel, user) })}</Text>
               <Text style={styles.resultLine}>{t("duel.yourScore", { score: activeDuelScore })}</Text>
               {canRetryOwnDuelScore ? (
-                <Pressable style={sharedStyles.button} onPress={retryOwnDuelScore}>
+                <MotionPressable style={sharedStyles.button} onPress={retryOwnDuelScore}>
                   <Text style={sharedStyles.buttonText}>{t("duel.retryLowScore", { score: duelRetryScoreThreshold })}</Text>
-                </Pressable>
+                </MotionPressable>
               ) : null}
-              <Pressable disabled={busy} style={sharedStyles.button} onPress={() => void closeWaitingResultAndGoHome()}>
-                <Text style={sharedStyles.buttonText}>{busy ? "..." : t("common.ok")}</Text>
-              </Pressable>
+              <MotionPressable disabled={busy} style={sharedStyles.button} onPress={() => void closeWaitingResultAndGoHome()}>
+                <BusyText busy={Boolean(busy)} style={sharedStyles.buttonText}>{t("common.ok")}</BusyText>
+              </MotionPressable>
             </View>
           </View>
         </Modal>
@@ -2313,27 +2330,27 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
               <Text style={styles.resultLine}>{activeDuel.toUserName}: {displayDuelScore(activeDuel.scores?.[activeDuel.toUserId])}</Text>
               <Text style={styles.noticeText}>{t("duel.resultReadyBody")}</Text>
               {resultRewardPending ? (
-                <Pressable disabled={busy} style={sharedStyles.button} onPress={claimReward}>
-                  <Text style={sharedStyles.buttonText}>{busy ? "..." : duelClaimButtonLabel(activeDuel, user, t)}</Text>
-                </Pressable>
+                <MotionPressable disabled={busy} style={sharedStyles.button} onPress={claimReward}>
+                  <BusyText busy={Boolean(busy)} style={sharedStyles.buttonText}>{duelClaimButtonLabel(activeDuel, user, t)}</BusyText>
+                </MotionPressable>
               ) : (
-                <Pressable disabled={busy} style={sharedStyles.button} onPress={acknowledgeResult}>
-                  <Text style={sharedStyles.buttonText}>{busy ? "..." : t("common.ok")}</Text>
-                </Pressable>
+                <MotionPressable disabled={busy} style={sharedStyles.button} onPress={acknowledgeResult}>
+                  <BusyText busy={Boolean(busy)} style={sharedStyles.buttonText}>{t("common.ok")}</BusyText>
+                </MotionPressable>
               )}
-              <Pressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
+              <MotionPressable style={sharedStyles.secondaryButton} onPress={returnToArenaHome}>
                 <Text style={sharedStyles.secondaryButtonText}>{t("common.back")}</Text>
-              </Pressable>
+              </MotionPressable>
             </View>
           </View>
         </Modal>
       )}
 
       <View style={styles.card}>
-        <Pressable style={styles.duelDropdownHeader} onPress={toggleRecentDuels}>
+        <MotionPressable style={styles.duelDropdownHeader} onPress={toggleRecentDuels}>
           <Text style={[styles.cardTitle, styles.duelDropdownTitle]}>{t("duel.recent")}</Text>
-          <Text style={styles.duelDropdownChevron}>{recentDuelsOpen ? "v" : ">"}</Text>
-        </Pressable>
+          <Chevron open={recentDuelsOpen} />
+        </MotionPressable>
         {recentDuelsOpen && (
           <View>
             {recentDuelsLoading ? <Text style={styles.duelEmptyText}>{t("duel.loading")}</Text> : null}
@@ -2349,19 +2366,19 @@ export function BugSmashDuelScreen({ user, initialDuelId = "", initialOpponent, 
                   : statusLabel(duel, t);
               const rowMeta = `${duelGameLabel(duel, t)} - ${rowScoreMeta}`;
               return (
-                <Pressable key={duel.id} style={styles.duelRow} onPress={() => setActiveDuelId(duel.id)}>
+                <MotionPressable key={duel.id} style={styles.duelRow} onPress={() => setActiveDuelId(duel.id)}>
                   <Text style={styles.duelRowTitle} numberOfLines={1}>{opponentLabel(duel, user)}</Text>
                   <Text style={styles.duelRowMeta}>{rowMeta}</Text>
-                </Pressable>
+                </MotionPressable>
               );
             })}
           </View>
         )}
 
-        <Pressable style={[styles.duelDropdownHeader, styles.duelDropdownHeaderSecondary]} onPress={toggleOpenRandomDuels}>
+        <MotionPressable style={[styles.duelDropdownHeader, styles.duelDropdownHeaderSecondary]} onPress={toggleOpenRandomDuels}>
           <Text style={[styles.cardTitle, styles.duelDropdownTitle]}>{t("duel.openRandom")}</Text>
-          <Text style={styles.duelDropdownChevron}>{openRandomDuelsOpen ? "v" : ">"}</Text>
-        </Pressable>
+          <Chevron open={openRandomDuelsOpen} />
+        </MotionPressable>
         {openRandomDuelsOpen && (
           <View>
             {openRandomDuelsLoading ? <Text style={styles.duelEmptyText}>{t("duel.loading")}</Text> : null}
@@ -2401,7 +2418,7 @@ function renderSquadJars(
         const bonus = bonuses.find((item) => item.bugId === bugId);
         const mastery = bugId ? masteryByBugId[bugId] ?? normalizeBugMastery(bugId) : null;
         return (
-          <Pressable key={index} disabled={!interactive} style={styles.squadJarWrap} onPress={onOpen}>
+          <MotionPressable key={index} disabled={!interactive} style={styles.squadJarWrap} onPress={onOpen}>
             <View style={[styles.squadJar, compact && styles.squadJarCompact, entry && { borderColor: rarityColors[entry.rarity] }]}>
               {entry ? (
                 <>
@@ -2418,13 +2435,12 @@ function renderSquadJars(
                 </>
               ) : (
                 <>
-                  <Text style={[styles.squadJarEmpty, compact && styles.squadJarEmptyCompact]}>+</Text>
+                  <BugJarArt size={compact ? 62 : 70} unlocked={false} />
                   {!compact && <Text style={styles.squadJarBonus}>{t("bugdex.squadEmptySlot")}</Text>}
                 </>
               )}
-              {!entry && <View pointerEvents="none" style={[styles.squadJarBase, compact && styles.squadJarBaseCompact]} />}
             </View>
-          </Pressable>
+          </MotionPressable>
         );
       })}
     </View>
@@ -2484,6 +2500,27 @@ function renderHelperTowers(bonuses: ReturnType<typeof activeBugSquadBonusList>,
         );
       })}
     </View>
+  );
+}
+
+/** 3, 2, 1: every number drops in. */
+function CountdownNumber({ value }: { value: number }) {
+  return <PopIn key={value} style={styles.countdownDisc}><Text style={styles.countdown}>{value}</Text></PopIn>;
+}
+
+type CatchBurst = { color: string; id: number; points: number; x: number; y: number };
+
+/** Sparks and points on the spot where a bug was caught. */
+function CatchBursts({ bursts }: { bursts: CatchBurst[] }) {
+  return (
+    <>
+      {bursts.map((burst) => (
+        <View key={burst.id} pointerEvents="none" style={[styles.catchBurst, { left: `${burst.x}%`, top: `${burst.y}%` }]}>
+          <Sparks color={burst.color} x={28} y={28} />
+          <FloatingText x={28} y={14}>{`+${burst.points}`}</FloatingText>
+        </View>
+      ))}
+    </>
   );
 }
 
@@ -2630,7 +2667,7 @@ function renderTargets(
     const hits = hitCounts[bugId] ?? 0;
     const feedback = hitFeedbackValues.get(bugId);
     const targetSize = bossLevel ? Math.round((112 + bossLevel * 7) * duelTargetZoomScale) : Math.round(46 * duelTargetZoomScale * assist.hitboxMultiplier * targetHitboxMultiplierForRarity(entry.rarity));
-    const bugArtSize = bossLevel ? Math.max(40, targetSize - 12) : Math.min(46, Math.round(38 * duelTargetZoomScale * targetHitboxMultiplierForRarity(entry.rarity)));
+    const bugArtSize = bossLevel ? Math.max(40, targetSize - 12) : Math.round(targetSize * 0.98);
     const bossMechanic = bossLevel ? soloBossMechanicForLevel(bossLevel, motion.progress) : null;
     return (
       <Pressable
@@ -2677,7 +2714,7 @@ function renderTargets(
             {bossMechanic && (
               <View pointerEvents="none" style={[styles.bossMechanicBadge, bossMechanic.active && styles.bossMechanicBadgeActive, { borderColor: bossMechanic.color }]}>
                 <View style={styles.bossMechanicTitleRow}>
-                  <Text style={[styles.bossMechanicState, (bossMechanic.active || bossMechanic.phase === "danger") && { backgroundColor: bossMechanic.color, color: "#102018" }]}>{bossMechanic.active ? "NOW" : bossMechanic.phase === "danger" ? "DANGER" : "NEXT"}</Text>
+                  <Text style={[styles.bossMechanicState, (bossMechanic.active || bossMechanic.phase === "danger") && { backgroundColor: bossMechanic.color, color: "#ffffff" }]}>{bossMechanic.active ? "NOW" : bossMechanic.phase === "danger" ? "DANGER" : "NEXT"}</Text>
                   <Text numberOfLines={1} style={[styles.bossMechanicTitle, (bossMechanic.active || bossMechanic.phase === "danger") && { color: bossMechanic.color }]}>{bossMechanic.active ? `${bossMechanic.activeLabel} +${bossMechanic.bonus}` : bossMechanic.phase === "danger" ? bossMechanic.dangerLabel : bossMechanic.label}</Text>
                 </View>
                 <View style={styles.bossMechanicTrack}>
@@ -2947,7 +2984,7 @@ function helperColorForKind(kind: HelperImpactKind) {
   if (kind === "sticky") return "#65a30d";
   if (kind === "shield") return "#38bdf8";
   if (kind === "zap") return "#a78bfa";
-  return "#d7bd57";
+  return "#f5c542";
 }
 
 function masterySkillColor(role: BugMastery["role"]) {
@@ -3445,7 +3482,7 @@ function MythicSpecialEffect({
           style={[
             styles.mythicCandySlowRing,
             {
-              borderColor: "#f9a8d4",
+              borderColor: "rgba(245,71,166,0.55)",
               left: `${impact.x}%`,
               opacity: pulseOpacity,
               top: `${impact.y}%`,
@@ -3481,7 +3518,7 @@ function MythicSpecialEffect({
           style={[
             styles.mythicScoutReticle,
             {
-              borderColor: "#facc15",
+              borderColor: "rgba(245,210,71,0.55)",
               left: `${impact.x}%`,
               opacity: pulseOpacity,
               top: `${impact.y}%`,
@@ -3538,7 +3575,7 @@ function MythicSpecialEffect({
           style={[
             styles.mythicLanternBeam,
             {
-              backgroundColor: "#fde047",
+              backgroundColor: "rgba(59,82,41,0.94)",
               left: `${impact.x}%`,
               opacity: pulse.interpolate({ inputRange: [0, 0.15, 0.7, 1], outputRange: [0, 0.58, 0.28, 0] }),
               top: `${impact.y}%`,
@@ -3728,10 +3765,10 @@ function soloBossTapHitValue(
 function soloBossMechanicForLevel(level: number, progress: number) {
   const specs: Array<{ activeLabel: string; color: string; dangerLabel: string; kind: SoloBossMechanicKind; label: string; windowEnd: number; windowStart: number }> = [
     { activeLabel: "BREAK ARMOR", color: "#facc15", dangerLabel: "SHIELD UP", kind: "armor", label: "ARMOR SOON", windowEnd: 0.72, windowStart: 0.48 },
-    { activeLabel: "HIT DASH", color: "#fb7185", dangerLabel: "DASH LANE", kind: "dash", label: "DASH SOON", windowEnd: 0.66, windowStart: 0.42 },
-    { activeLabel: "HIT CORE", color: "#38bdf8", dangerLabel: "AIM CORE", kind: "core", label: "CORE SOON", windowEnd: 0.78, windowStart: 0.56 },
-    { activeLabel: "CLEAR SWARM", color: "#f97316", dangerLabel: "SWARM", kind: "swarm", label: "SWARM SOON", windowEnd: 0.74, windowStart: 0.5 },
-    { activeLabel: "STOP RAGE", color: "#a78bfa", dangerLabel: "RAGE", kind: "rage", label: "RAGE SOON", windowEnd: 0.7, windowStart: 0.46 }
+    { activeLabel: "HIT DASH", color: "#ff8f9f", dangerLabel: "DASH LANE", kind: "dash", label: "DASH SOON", windowEnd: 0.66, windowStart: 0.42 },
+    { activeLabel: "HIT CORE", color: "#8fddff", dangerLabel: "AIM CORE", kind: "core", label: "CORE SOON", windowEnd: 0.78, windowStart: 0.56 },
+    { activeLabel: "CLEAR SWARM", color: "#ffbd8f", dangerLabel: "SWARM", kind: "swarm", label: "SWARM SOON", windowEnd: 0.74, windowStart: 0.5 },
+    { activeLabel: "STOP RAGE", color: "#ab8fff", dangerLabel: "RAGE", kind: "rage", label: "RAGE SOON", windowEnd: 0.7, windowStart: 0.46 }
   ];
   const spec = specs[Math.max(1, Math.min(soloCampaignMaxLevel, level)) - 1];
   const cycleCount = 3 + level;
@@ -3845,78 +3882,35 @@ function isDuelParticipant(duel: BugSmashDuel, user: User) {
 
 function ArcadeModeCard({
   active,
-  artRect,
   image,
   title,
   onPress,
   onTrain
 }: {
   active: boolean;
-  artRect?: SpriteRect;
-  image?: ImageSourcePropType;
+  image: ImageSourcePropType;
   title: string;
   onPress: () => void;
   onTrain?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <PopIn style={[styles.arcadeCard, active && styles.arcadeCardActive]}>
-      {artRect ? (
-        <ArcadeCardSprite rect={artRect} />
-      ) : image ? (
-        <Image accessibilityIgnoresInvertColors resizeMode="cover" source={image} style={styles.arcadeCardImage} />
-      ) : (
-        <View style={styles.arcadeCardFallback}>
-          <Text style={styles.arcadeCardFallbackText}>{title.slice(0, 1)}</Text>
-        </View>
-      )}
+      <Image accessibilityIgnoresInvertColors resizeMode="cover" source={image} style={styles.arcadeCardImage} />
       <View style={styles.arcadeCardCopy}>
         <Text style={styles.arcadeCardTitle}>{title}</Text>
       </View>
       <View style={styles.arcadeActionRow}>
         <MotionPressable style={styles.arcadeStatusPill} onPress={onPress}>
-          <Text style={styles.arcadeStatusText}>Start</Text>
+          <Text style={styles.arcadeStatusText}>{t("game.start")}</Text>
         </MotionPressable>
         {onTrain ? (
           <MotionPressable style={[styles.arcadeStatusPill, styles.arcadeTrainPill]} onPress={onTrain}>
-            <Text style={[styles.arcadeStatusText, styles.arcadeTrainText]}>Train</Text>
+            <Text style={[styles.arcadeStatusText, styles.arcadeTrainText]}>{t("game.train")}</Text>
           </MotionPressable>
         ) : null}
       </View>
     </PopIn>
-  );
-}
-
-function ArcadeCardSprite({ rect }: { rect: SpriteRect }) {
-  const [size, setSize] = useState({ height: 86, width: 112 });
-  const sheetSize = 1536;
-  const scale = Math.max(size.width / rect.width, size.height / rect.height);
-  const imageSize = sheetSize * scale;
-  const rectWidth = rect.width * scale;
-  const rectHeight = rect.height * scale;
-  const centeredLeft = -rect.x * scale - Math.max(0, (rectWidth - size.width) / 2);
-  const centeredTop = -rect.y * scale - Math.max(0, (rectHeight - size.height) / 2);
-  const left = Math.min(0, Math.max(size.width - imageSize, centeredLeft));
-  const top = Math.min(0, Math.max(size.height - imageSize, centeredTop));
-  return (
-    <View
-      style={[styles.arcadeCardImage, styles.arcadeCardSpriteClip]}
-      onLayout={(event) => {
-        const { height, width } = event.nativeEvent.layout;
-        if (height > 0 && width > 0) setSize({ height, width });
-      }}
-    >
-      <Image
-        accessibilityIgnoresInvertColors
-        source={arcadeShowcaseImage}
-        style={{
-          height: imageSize,
-          left,
-          position: "absolute",
-          top,
-          width: imageSize
-        }}
-      />
-    </View>
   );
 }
 
@@ -3982,9 +3976,9 @@ const styles = StyleSheet.create({
     gap: 10
   },
   arena: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 310,
     justifyContent: "center",
@@ -3993,23 +3987,23 @@ const styles = StyleSheet.create({
     position: "relative"
   },
   arenaModeButton: {
-    backgroundColor: "#f8fbf5",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minWidth: 0,
     overflow: "hidden"
   },
   arenaModeButtonActive: {
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     borderWidth: 2,
-    shadowColor: "#d7bd57",
+    shadowColor: "#f5c542",
     shadowOpacity: 0.18,
     shadowRadius: 6
   },
   arenaModeCopy: {
-    backgroundColor: "#ffffff",
+    backgroundColor: "rgba(13,48,34,0.92)",
     minHeight: 46,
     paddingHorizontal: 6,
     paddingVertical: 6
@@ -4019,14 +4013,14 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   arenaModeMeta: {
-    color: "#65736c",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     lineHeight: 11,
     textAlign: "center"
   },
   arenaModeMetaActive: {
-    color: "#5b4a10"
+    color: "#f7e197"
   },
   arenaModeRow: {
     flexDirection: "row",
@@ -4034,9 +4028,9 @@ const styles = StyleSheet.create({
   },
   arcadeCard: {
     alignItems: "stretch",
-    backgroundColor: "#f8fbf5",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexBasis: "48%",
     flexGrow: 1,
@@ -4046,7 +4040,7 @@ const styles = StyleSheet.create({
     padding: 8
   },
   arcadeCardActive: {
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     borderWidth: 2
   },
   arcadeActionRow: {
@@ -4057,31 +4051,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minWidth: 0
   },
-  arcadeCardFallback: {
-    alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
-    borderWidth: 1,
-    height: 58,
-    justifyContent: "center",
-    width: 58
-  },
-  arcadeCardFallbackText: {
-    color: "#d7bd57",
-    fontSize: 28,
-    fontWeight: "900"
-  },
   arcadeCardImage: {
-    borderRadius: 8,
-    height: 86,
+    borderRadius: 14,
+    height: 104,
     width: "100%"
   },
-  arcadeCardSpriteClip: {
-    overflow: "hidden"
-  },
   arcadeCardTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900",
     minHeight: 20
@@ -4096,9 +4072,9 @@ const styles = StyleSheet.create({
     marginTop: 12
   },
   arcadePlaceholderPanel: {
-    backgroundColor: "#f8fbf5",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 8,
     padding: 14
@@ -4107,35 +4083,35 @@ const styles = StyleSheet.create({
     flex: 1,
     alignSelf: "stretch",
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     justifyContent: "center",
-    minHeight: 34,
+    minHeight: 42,
     paddingHorizontal: 10,
     paddingVertical: 6
   },
   arcadeStatusText: {
     color: "#f8fbf5",
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: "900"
   },
   arcadeTrainPill: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#102018",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderWidth: 1
   },
   arcadeTrainText: {
-    color: "#102018"
+    color: "#ffffff"
   },
   arcadeTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900"
   },
   arenaSquadPreview: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 10
   },
@@ -4147,21 +4123,21 @@ const styles = StyleSheet.create({
     marginBottom: 8
   },
   arenaSquadPreviewMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2
   },
   arenaSquadPreviewTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   arenaUtilityAction: {
-    backgroundColor: "#102018",
-    borderRadius: 8,
-    color: "#f8fbf5",
-    fontSize: 11,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
+    color: "#3b2300",
+    fontSize: 15,
     fontWeight: "900",
     overflow: "hidden",
     paddingHorizontal: 12,
@@ -4169,9 +4145,9 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   arenaUtilityButton: {
-    backgroundColor: "#f8fbf5",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     gap: 8,
@@ -4179,7 +4155,7 @@ const styles = StyleSheet.create({
     padding: 8
   },
   arenaUtilityImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 86,
     width: "100%"
   },
@@ -4189,22 +4165,22 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   arenaUtilityTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
   arenaModeText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900",
     lineHeight: 14,
     textAlign: "center"
   },
   arenaModeTextActive: {
-    color: "#8b6f14"
+    color: "#f9e294"
   },
   bonusLine: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 4
@@ -4221,23 +4197,23 @@ const styles = StyleSheet.create({
     gap: 8
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 12,
     padding: 14
   },
   cardTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900",
     marginBottom: 8
   },
   closeButton: {
     alignItems: "center",
-    backgroundColor: "#edf6ea",
-    borderColor: "#d7e1d9",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
     height: 34,
@@ -4245,7 +4221,7 @@ const styles = StyleSheet.create({
     width: 34
   },
   closeButtonText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     lineHeight: 20
@@ -4254,7 +4230,7 @@ const styles = StyleSheet.create({
     paddingBottom: 160
   },
   countdown: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 82,
     fontWeight: "900",
     textAlign: "center"
@@ -4263,26 +4239,26 @@ const styles = StyleSheet.create({
     opacity: 0.55
   },
   duelRow: {
-    backgroundColor: "#edf6ea",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 8,
     padding: 10
   },
   duelRowMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   duelRowTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   duelDropdownChevron: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900"
   },
@@ -4292,7 +4268,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   duelDropdownHeaderSecondary: {
-    borderTopColor: "#d7e1d9",
+    borderTopColor: "rgba(255,255,255,0.18)",
     borderTopWidth: 1,
     marginTop: 12,
     paddingTop: 12
@@ -4301,7 +4277,7 @@ const styles = StyleSheet.create({
     marginBottom: 0
   },
   duelEmptyText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 8
@@ -4312,13 +4288,13 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   error: {
-    color: "#b83227",
+    color: "#f2a49c",
     fontWeight: "900",
     marginTop: 10
   },
   fullscreenArena: {
     backgroundColor: "#0c1d14",
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 0,
     borderTopWidth: 1,
     flex: 1,
@@ -4334,35 +4310,36 @@ const styles = StyleSheet.create({
   gameExitButton: {
     alignItems: "center",
     alignSelf: "flex-end",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
-    height: 34,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderColor: "rgba(255,255,255,0.3)",
+    borderRadius: 22,
+    borderWidth: 1,
+    height: 44,
     justifyContent: "center",
-    marginTop: 4,
-    width: 38
+    width: 44
   },
   gameExitText: {
-    color: "#102018",
-    fontSize: 18,
+    color: "#ffffff",
+    fontSize: 30,
     fontWeight: "900",
-    lineHeight: 20
+    lineHeight: 34
   },
   gameFooter: {
-    backgroundColor: "#102018",
+    backgroundColor: "#0b2c1f",
     borderTopColor: "rgba(215,189,87,0.5)",
     borderTopWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 8
   },
   gameFooterText: {
-    color: "#dce9df",
-    fontSize: 11,
+    color: "#dff0d8",
+    fontSize: 14,
     fontWeight: "800",
     textAlign: "center"
   },
   gameHud: {
     alignItems: "center",
-    backgroundColor: "#102018",
+    backgroundColor: "#0b2c1f",
     flexDirection: "row",
     gap: 8,
     justifyContent: "space-between",
@@ -4370,23 +4347,37 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8
   },
+  gameHudNote: {
+    flexShrink: 1,
+    fontSize: 13,
+    textAlign: "right"
+  },
+  gameHudRight: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "flex-end"
+  },
   gameHudPlayer: {
     flex: 1,
     minWidth: 0
   },
   gameOpponent: {
     color: "#ffffff",
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: "900"
   },
   gameScore: {
-    color: "#dce9df",
-    fontSize: 12,
+    color: "#dff0d8",
+    fontSize: 15,
     fontWeight: "800",
     marginTop: 2
   },
   gameTimer: {
-    color: "#d7bd57",
+    backgroundColor: "rgba(255,217,94,0.16)",
+    borderRadius: 20,
+    overflow: "hidden",
+    color: "#ffd95e",
     fontSize: 30,
     fontWeight: "900",
     minWidth: 70,
@@ -4420,21 +4411,21 @@ const styles = StyleSheet.create({
     marginTop: 0
   },
   duelRatingMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     textAlign: "center"
   },
   duelRatingPanel: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 12
   },
   duelRatingValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 32,
     fontWeight: "900"
   },
@@ -4443,16 +4434,16 @@ const styles = StyleSheet.create({
     zIndex: 8
   },
   helperInfoBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     flex: 1,
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16
   },
   helperInfoItem: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -4464,14 +4455,14 @@ const styles = StyleSheet.create({
     marginTop: 8
   },
   helperInfoName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900",
     width: 68
   },
   helperImpactLabel: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.88)",
+    backgroundColor: "rgba(20,51,42,0.88)",
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: "center",
@@ -4523,7 +4514,7 @@ const styles = StyleSheet.create({
   },
   bugSprayBugMark: {
     alignItems: "center",
-    backgroundColor: "#fee2e2",
+    backgroundColor: "rgba(59,53,41,0.94)",
     borderColor: "#991b1b",
     borderRadius: 999,
     borderWidth: 1,
@@ -4533,7 +4524,7 @@ const styles = StyleSheet.create({
     width: 13
   },
   bugSprayBugText: {
-    color: "#991b1b",
+    color: "#f79797",
     fontSize: 9,
     fontWeight: "900",
     lineHeight: 10
@@ -4544,9 +4535,9 @@ const styles = StyleSheet.create({
   },
   bugSprayCan: {
     alignItems: "center",
-    backgroundColor: "#e5e7eb",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderColor: "#0f172a",
-    borderRadius: 7,
+    borderRadius: 12,
     borderTopLeftRadius: 3,
     borderTopRightRadius: 3,
     borderWidth: 1.5,
@@ -4566,7 +4557,7 @@ const styles = StyleSheet.create({
     top: 0
   },
   bugSprayHighlight: {
-    backgroundColor: "rgba(255,255,255,0.62)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: "78%",
     left: 4,
@@ -4585,8 +4576,8 @@ const styles = StyleSheet.create({
   bugSprayIcon: {
     alignItems: "center",
     backgroundColor: "#bfdbfe",
-    borderColor: "rgba(15,23,42,0.45)",
-    borderRadius: 8,
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 46,
     justifyContent: "center",
@@ -4595,14 +4586,14 @@ const styles = StyleSheet.create({
     width: 46
   },
   bugSprayIconCompact: {
-    borderRadius: 6,
+    borderRadius: 12,
     height: 24,
     paddingHorizontal: 2,
     paddingVertical: 2,
     width: 24
   },
   bugSprayLabel: {
-    color: "#0f172a",
+    color: "#ffffff",
     fontSize: 7,
     fontWeight: "900",
     lineHeight: 8,
@@ -4621,7 +4612,7 @@ const styles = StyleSheet.create({
     width: 10
   },
   bugSprayTrigger: {
-    backgroundColor: "#f8fafc",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderColor: "#111827",
     borderRadius: 2,
     borderWidth: 1,
@@ -4658,7 +4649,7 @@ const styles = StyleSheet.create({
   },
   helperImpactShield: {
     backgroundColor: "rgba(56,189,248,0.12)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 3,
     height: 54,
     marginLeft: -27,
@@ -4685,7 +4676,7 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: "900",
     lineHeight: 22,
-    textShadowColor: "rgba(16,32,24,0.75)",
+    textShadowColor: "rgba(20,51,42,0.75)",
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3
   },
@@ -4804,7 +4795,7 @@ const styles = StyleSheet.create({
     zIndex: 10
   },
   mythicMirrorSweep: {
-    backgroundColor: "rgba(255,255,255,0.82)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: 5,
     marginLeft: -34,
@@ -4814,7 +4805,7 @@ const styles = StyleSheet.create({
     zIndex: 12
   },
   mythicPatternTile: {
-    borderColor: "rgba(16,32,24,0.26)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 3,
     borderWidth: 1,
     height: 16,
@@ -4826,7 +4817,7 @@ const styles = StyleSheet.create({
   },
   mythicPrismRing: {
     backgroundColor: "rgba(255,255,255,0.06)",
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 2,
     height: 50,
     marginLeft: -25,
@@ -4856,15 +4847,15 @@ const styles = StyleSheet.create({
     zIndex: 11
   },
   helperHint: {
-    color: "#7a5f18",
+    color: "#f5dc99",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 8
   },
   infoButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 1,
     height: 32,
@@ -4872,7 +4863,7 @@ const styles = StyleSheet.create({
     width: 32
   },
   infoButtonText: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 16,
     fontWeight: "900",
     lineHeight: 18
@@ -4912,8 +4903,8 @@ const styles = StyleSheet.create({
   },
   helperTower: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.5)",
-    borderRadius: 8,
+    backgroundColor: "rgba(20,51,42,0.5)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 74,
     justifyContent: "center",
@@ -4951,7 +4942,7 @@ const styles = StyleSheet.create({
     zIndex: 0
   },
   helperTowerText: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 8,
     fontWeight: "900",
     marginTop: 2,
@@ -5019,8 +5010,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   heroImage: {
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 190,
     marginTop: 10,
@@ -5028,39 +5019,41 @@ const styles = StyleSheet.create({
   },
   hitFill: {
     borderRadius: 999,
-    height: 4
+    height: 7
   },
   hitTrack: {
-    backgroundColor: "rgba(255,255,255,0.72)",
+    bottom: -9,
+    position: "absolute",
+    backgroundColor: "rgba(6,35,26,0.75)",
     borderRadius: 999,
-    height: 4,
+    height: 7,
     marginTop: 2,
     overflow: "hidden",
     width: 42
   },
   intro: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 18,
     marginTop: 8
   },
   incomingBody: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900",
     lineHeight: 20
   },
   incomingHint: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 17
   },
   incomingPanel: {
-    backgroundColor: "#fff8e8",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,77,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 9,
     marginTop: 10,
@@ -5068,22 +5061,22 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.72)",
+    backgroundColor: "rgba(20,51,42,0.72)",
     flex: 1,
     justifyContent: "center",
     padding: 16
   },
   modalCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     maxHeight: "88%",
     padding: 14,
     width: "100%"
   },
   modalCounter: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     marginTop: -4
@@ -5099,7 +5092,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   modalIntro: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 17,
@@ -5107,30 +5100,30 @@ const styles = StyleSheet.create({
   },
   modalState: {
     alignItems: "center",
-    backgroundColor: "#edf6ea",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 8,
     marginBottom: 10,
     padding: 18
   },
   modalStateText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     textAlign: "center"
   },
   noticeText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 8
   },
   opponentButton: {
-    backgroundColor: "#edf6ea",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexBasis: "48%",
     padding: 10,
@@ -5138,9 +5131,9 @@ const styles = StyleSheet.create({
   },
   opponentActionBadge: {
     alignItems: "center",
-    backgroundColor: "#c7352b",
-    borderColor: "#fdfefb",
-    borderRadius: 10,
+    backgroundColor: "#d9483a",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 2,
     height: 20,
     justifyContent: "center",
@@ -5161,8 +5154,8 @@ const styles = StyleSheet.create({
     opacity: 0.45
   },
   opponentButtonSelected: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   opponentGrid: {
     flexDirection: "row",
@@ -5171,22 +5164,22 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   opponentMeta: {
-    color: "#6f7f5f",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   opponentPresence: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 4
   },
   opponentPresenceSelected: {
-    color: "#d7bd57"
+    color: "#ffd95e"
   },
   opponentName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -5194,11 +5187,11 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   pendingBadge: {
-    backgroundColor: "#fff8e8",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(59,77,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 1,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     overflow: "hidden",
@@ -5210,12 +5203,12 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   resultLine: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800"
   },
   resultTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900"
   },
@@ -5226,12 +5219,12 @@ const styles = StyleSheet.create({
     marginTop: 8
   },
   scoreText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
   startBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 18,
@@ -5239,37 +5232,37 @@ const styles = StyleSheet.create({
   },
   startModalBackdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.72)",
+    backgroundColor: "rgba(20,51,42,0.72)",
     flex: 1,
     justifyContent: "center",
     padding: 18
   },
   startModalCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 18,
     width: "100%"
   },
   startPanel: {
     alignItems: "stretch",
-    backgroundColor: "#fff8e8",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,77,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 8,
     marginTop: 10,
     padding: 12
   },
   startTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     textAlign: "center"
   },
   modeBadge: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     color: "#ffffff",
     fontSize: 11,
@@ -5279,7 +5272,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5
   },
   modeEyebrow: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 10,
     fontWeight: "900",
     letterSpacing: 0,
@@ -5301,7 +5294,7 @@ const styles = StyleSheet.create({
     marginTop: 12
   },
   modeTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
@@ -5313,10 +5306,10 @@ const styles = StyleSheet.create({
   },
   trainingButton: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderColor: "rgba(255,255,255,0.35)",
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 18,
     elevation: 3,
     justifyContent: "center",
     minHeight: 46,
@@ -5332,7 +5325,7 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.98 }]
   },
   trainingButtonText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
@@ -5350,7 +5343,7 @@ const styles = StyleSheet.create({
   trainingPanel: {
     backgroundColor: "#0f241d",
     borderColor: "rgba(215,189,87,0.8)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     overflow: "hidden"
   },
@@ -5366,26 +5359,60 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4
   },
-  trainingResult: {
+  arenaBack: {
+    ...StyleSheet.absoluteFillObject
+  },
+  arenaPicture: {
+    height: "100%",
+    width: "100%"
+  },
+  catchBurst: {
+    height: 1,
+    position: "absolute",
+    width: 1,
+    zIndex: 20
+  },
+  countdownDisc: {
     alignItems: "center",
-    gap: 10,
-    padding: 18
+    alignSelf: "center",
+    backgroundColor: "rgba(9,38,27,0.86)",
+    borderColor: "#ffc93a",
+    borderRadius: 80,
+    borderWidth: 5,
+    height: 160,
+    justifyContent: "center",
+    width: 160
+  },
+  resultBurst: {
+    height: 1,
+    width: 1
+  },
+  trainingResult: {
+    alignItems: "stretch",
+    backgroundColor: "rgba(12,46,33,0.95)",
+    borderColor: "rgba(255,255,255,0.24)",
+    borderRadius: 30,
+    borderWidth: 1,
+    gap: 8,
+    marginHorizontal: 18,
+    padding: 20
   },
   trainingResultBody: {
-    color: "#dce9df",
-    fontSize: 12,
+    color: "#dff0d8",
+    fontSize: 15,
     fontWeight: "800",
-    lineHeight: 17,
+    lineHeight: 21,
     textAlign: "center"
   },
   trainingResultScore: {
-    color: "#d7bd57",
-    fontSize: 22,
-    fontWeight: "900"
+    color: "#ffd95e",
+    fontSize: 34,
+    fontWeight: "900",
+    textAlign: "center"
   },
   trainingResultTitle: {
     color: "#ffffff",
-    fontSize: 24,
+    fontSize: 30,
     fontWeight: "900",
     textAlign: "center"
   },
@@ -5441,15 +5468,15 @@ const styles = StyleSheet.create({
     lineHeight: 9
   },
   smallButton: {
-    backgroundColor: "#edf6ea",
-    borderColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "#128255",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 7
   },
   smallButtonText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -5461,8 +5488,8 @@ const styles = StyleSheet.create({
   },
   soloCampaignButton: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     justifyContent: "center",
     marginHorizontal: 12,
     marginBottom: 12,
@@ -5470,7 +5497,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10
   },
   soloCampaignButtonText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -5503,7 +5530,7 @@ const styles = StyleSheet.create({
     marginTop: 9
   },
   soloCampaignFinePrint: {
-    color: "#9fb7ac",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "800",
     lineHeight: 14,
@@ -5512,7 +5539,7 @@ const styles = StyleSheet.create({
   soloTargetBoard: {
     backgroundColor: "rgba(3,14,18,0.34)",
     borderColor: "rgba(125,211,252,0.28)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 10,
     padding: 8
@@ -5529,7 +5556,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(15,118,110,0.22)",
     borderColor: "rgba(94,234,212,0.3)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minWidth: 48,
@@ -5554,7 +5581,7 @@ const styles = StyleSheet.create({
   soloCampaignPanel: {
     backgroundColor: "#0f241d",
     borderColor: "#38bdf8",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     overflow: "hidden"
   },
@@ -5586,7 +5613,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(14,165,233,0.22)",
     borderColor: "rgba(125,211,252,0.9)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 2,
     bottom: 30,
     justifyContent: "center",
@@ -5597,7 +5624,7 @@ const styles = StyleSheet.create({
     zIndex: 12
   },
   soloBombFlashImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 116,
     width: 116
   },
@@ -5623,9 +5650,9 @@ const styles = StyleSheet.create({
   },
   soloPowerupGameButton: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.88)",
+    backgroundColor: "rgba(20,51,42,0.88)",
     borderColor: "rgba(215,189,87,0.7)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,
@@ -5636,7 +5663,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5
   },
   soloPowerupGameIcon: {
-    borderRadius: 6,
+    borderRadius: 12,
     height: 24,
     width: 24
   },
@@ -5656,10 +5683,10 @@ const styles = StyleSheet.create({
   },
   soloSprayActive: {
     backgroundColor: "#0ea5e9",
-    borderColor: "#bae6fd"
+    borderColor: "rgba(71,185,245,0.55)"
   },
   soloPowerupImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 46,
     width: 46
   },
@@ -5667,7 +5694,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(255,255,255,0.07)",
     borderColor: "rgba(255,255,255,0.13)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 9,
@@ -5689,13 +5716,13 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   soloPowerupUseButton: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     paddingHorizontal: 9,
     paddingVertical: 7
   },
   soloPowerupUseText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -5703,14 +5730,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(215,189,87,0.15)",
     borderColor: "rgba(215,189,87,0.55)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 9,
     padding: 9
   },
   soloRewardImage: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 42,
     width: 42
   },
@@ -5728,17 +5755,17 @@ const styles = StyleSheet.create({
   },
   squadChoice: {
     alignItems: "center",
-    backgroundColor: "#edf6ea",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexBasis: "48%",
     minHeight: 148,
     padding: 8
   },
   squadChoiceActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   squadChoiceGrid: {
     flexDirection: "row",
@@ -5750,7 +5777,7 @@ const styles = StyleSheet.create({
     maxHeight: 390
   },
   squadChoiceMeta: {
-    color: "#6f7f5f",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 4,
@@ -5758,10 +5785,10 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   squadChoiceMetaActive: {
-    color: "#dce9df"
+    color: "#dff0d8"
   },
   squadChoiceAttack: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     flex: 1,
@@ -5769,9 +5796,9 @@ const styles = StyleSheet.create({
   },
   squadChoiceAttackBadge: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 5,
@@ -5781,7 +5808,7 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   squadChoiceAttackBadgeActive: {
-    backgroundColor: "#234435",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderColor: "#69c88d"
   },
   squadChoiceAttackIcon: {
@@ -5790,9 +5817,9 @@ const styles = StyleSheet.create({
   },
   squadMasteryMini: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 5,
@@ -5802,23 +5829,23 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   squadMasteryMiniActive: {
-    backgroundColor: "#234435",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderColor: "#69c88d"
   },
   squadMasteryMiniRole: {
-    color: "#53645d",
+    color: "#cfe6d6",
     flex: 1,
     fontSize: 10,
     fontWeight: "900",
     textAlign: "right"
   },
   squadMasteryMiniText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900"
   },
   squadChoiceName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900",
     marginTop: 5,
@@ -5829,7 +5856,7 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   squadEffectBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 15,
@@ -5837,9 +5864,9 @@ const styles = StyleSheet.create({
   },
   squadEffectCard: {
     alignItems: "center",
-    backgroundColor: "#f6fbf4",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -5851,9 +5878,9 @@ const styles = StyleSheet.create({
   },
   squadEffectIcon: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#e4ece5",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 48,
     justifyContent: "center",
@@ -5864,7 +5891,7 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   squadEffectName: {
-    color: "#102018",
+    color: "#ffffff",
     flex: 1,
     fontSize: 13,
     fontWeight: "900"
@@ -5882,9 +5909,9 @@ const styles = StyleSheet.create({
   },
   squadJar: {
     alignItems: "center",
-    backgroundColor: "rgba(232,246,239,0.54)",
-    borderColor: "rgba(16,32,24,0.12)",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 104,
     justifyContent: "center",
@@ -5908,7 +5935,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     position: "absolute",
     right: 0,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { height: 3, width: 0 },
     shadowOpacity: 0.22,
     shadowRadius: 5,
@@ -5918,7 +5945,7 @@ const styles = StyleSheet.create({
     bottom: 25
   },
   squadJarBase: {
-    backgroundColor: "rgba(16,32,24,0.1)",
+    backgroundColor: "rgba(20,51,42,0.1)",
     borderRadius: 999,
     bottom: 8,
     height: 3,
@@ -5933,7 +5960,7 @@ const styles = StyleSheet.create({
     right: 18
   },
   squadJarBonus: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     marginTop: 1,
@@ -5941,13 +5968,13 @@ const styles = StyleSheet.create({
     zIndex: 4
   },
   squadJarEmpty: {
-    color: "#6f7f5f",
+    color: "#cfe6d6",
     fontSize: 28,
     fontWeight: "900",
     zIndex: 4
   },
   squadJarEmptyCompact: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 20
   },
   squadJarGlow: {
@@ -5966,8 +5993,8 @@ const styles = StyleSheet.create({
   },
   squadJarGlass: {
     backgroundColor: "rgba(255,255,255,0.38)",
-    borderColor: "rgba(16,32,24,0.12)",
-    borderRadius: 8,
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderTopLeftRadius: 5,
     borderTopRightRadius: 5,
     borderWidth: 1,
@@ -5995,8 +6022,8 @@ const styles = StyleSheet.create({
   },
   squadJarLid: {
     alignSelf: "center",
-    backgroundColor: "rgba(253,254,251,0.96)",
-    borderColor: "rgba(16,32,24,0.12)",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
     height: 10,
@@ -6012,8 +6039,8 @@ const styles = StyleSheet.create({
   },
   squadJarMastery: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.84)",
-    borderColor: "#d7e1d9",
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: "row",
@@ -6031,13 +6058,13 @@ const styles = StyleSheet.create({
     top: 8
   },
   squadJarMasteryRole: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 8,
     fontWeight: "900",
     maxWidth: 54
   },
   squadJarMasteryText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 8,
     fontWeight: "900"
   },
@@ -6045,7 +6072,7 @@ const styles = StyleSheet.create({
     fontSize: 7
   },
   squadJarName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2,
@@ -6067,7 +6094,7 @@ const styles = StyleSheet.create({
     right: 14
   },
   squadJarShine: {
-    backgroundColor: "rgba(255,255,255,0.7)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: 42,
     left: 8,
@@ -6096,11 +6123,11 @@ const styles = StyleSheet.create({
     minHeight: 70
   },
   squadSelectedPill: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900",
     minWidth: 28,
@@ -6109,20 +6136,20 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   squadSelectedPillActive: {
-    backgroundColor: "#d7bd57",
-    borderColor: "#d7bd57",
-    color: "#102018"
+    backgroundColor: "#f5c542",
+    borderColor: "rgba(255,208,80,0.6)",
+    color: "#ffffff"
   },
   statusText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800"
   },
   target: {
     alignItems: "center",
-    backgroundColor: "rgba(253,254,251,0.95)",
-    borderRadius: 8,
-    borderWidth: 2,
+    backgroundColor: "rgba(252,255,244,0.72)",
+    borderRadius: 999,
+    borderWidth: 3,
     height: 62,
     justifyContent: "center",
     padding: 5,
@@ -6131,18 +6158,18 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { touchAction: "none", userSelect: "none" } as any })
   },
   bossTarget: {
-    backgroundColor: "rgba(16,32,24,0.9)",
-    borderRadius: 12,
+    backgroundColor: "rgba(20,51,42,0.9)",
+    borderRadius: 18,
     borderWidth: 3,
-    shadowColor: "#d7bd57",
+    shadowColor: "#f5c542",
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 12
   },
   bossTargetLabel: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 6,
-    color: "#102018",
+    backgroundColor: "#f5c542",
+    borderRadius: 12,
+    color: "#ffffff",
     fontSize: 8,
     fontWeight: "900",
     paddingHorizontal: 5,
@@ -6167,13 +6194,13 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(253,254,251,0.1)",
     borderWidth: 4,
     opacity: 0.92,
-    shadowColor: "#d7bd57",
+    shadowColor: "#f5c542",
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.55,
     shadowRadius: 10
   },
   bossArmorCrack: {
-    backgroundColor: "rgba(255,255,255,0.55)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: 3,
     position: "absolute",
@@ -6211,7 +6238,7 @@ const styles = StyleSheet.create({
     opacity: 1
   },
   bossCoreInner: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: 16,
     opacity: 0.9,
     transform: [{ rotate: "45deg" }],
@@ -6232,7 +6259,7 @@ const styles = StyleSheet.create({
   bossCoreWeakSpot: {
     alignItems: "center",
     backgroundColor: "rgba(56,189,248,0.12)",
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: 2,
     height: 46,
     justifyContent: "center",
@@ -6254,7 +6281,7 @@ const styles = StyleSheet.create({
     top: 0
   },
   bossDashTrail: {
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 2,
     bottom: 16,
     opacity: 0.16,
@@ -6266,9 +6293,9 @@ const styles = StyleSheet.create({
     opacity: 0.62
   },
   bossMechanicBadge: {
-    backgroundColor: "rgba(16,32,24,0.92)",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(20,51,42,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     bottom: -38,
     left: 2,
@@ -6280,14 +6307,14 @@ const styles = StyleSheet.create({
     zIndex: 5
   },
   bossMechanicBadgeActive: {
-    backgroundColor: "rgba(253,254,251,0.94)",
-    shadowColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    shadowColor: "#f5c542",
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.45,
     shadowRadius: 8
   },
   bossMechanicTitle: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     flex: 1,
     fontSize: 10,
     fontWeight: "900",
@@ -6304,7 +6331,7 @@ const styles = StyleSheet.create({
   bossMechanicState: {
     backgroundColor: "rgba(215,189,87,0.22)",
     borderRadius: 5,
-    color: "#d7bd57",
+    color: "#ffd95e",
     flexShrink: 0,
     fontSize: 8,
     fontWeight: "900",
@@ -6379,7 +6406,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   targetFrozen: {
-    backgroundColor: "rgba(239,246,255,0.98)",
+    backgroundColor: "rgba(150,215,255,0.75)",
     shadowColor: "#60a5fa",
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.45,
@@ -6409,7 +6436,7 @@ const styles = StyleSheet.create({
     top: 0
   },
   timerText: {
-    color: "#b83227",
+    color: "#f2a49c",
     fontSize: 24,
     fontWeight: "900"
   },

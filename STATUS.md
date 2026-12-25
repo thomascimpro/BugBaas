@@ -1,5 +1,15 @@
 # Status
 
+## 2026-12-25 release 3.3.0 "3D-tuin"
+
+- Version metadata is aligned at 3.3.0 / Android versionCode 328, built on Klassiek 3.2.0.
+- Scope: one 3D garden behind every screen (`GardenWorld`), dark glass cards, gold buttons, new navigation, new art for all six arena games and Solo Campaign, rebuilt Bubble Swarm and Bug Tower, escaping bugs, loaders and own fonts (OFL).
+- Game rules, scoring formulas, Firestore rules, services and the arena result contract are unchanged. All arcade games now run on one fixed-step clock that pauses in the background.
+- New dependencies: `expo-linear-gradient`, `expo-font`.
+- The web version at `https://bugbaas.vercel.app` is not part of this release.
+- Not in this version, though it was in the design: browsing the BugDex as cards and coins flying to the score.
+- Not verified: a real phone, Google sign-in, a duel between two real accounts, BugScan with a camera and Health Connect distance.
+
 ## 2026-12-25 release 3.2.0 "Levende tuin"
 
 - Version metadata is aligned at 3.2.0 / Android versionCode 327, built on Klassiek 3.1.0.

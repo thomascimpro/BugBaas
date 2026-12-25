@@ -2,7 +2,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BusyDots } from "../components/loading";
 import { MotionPressable as Pressable } from "../components/motion";
 import { createBug } from "../services/bugService";
 import { severityLabel, useI18n } from "../services/i18n";
@@ -253,7 +255,7 @@ export function NewBugScreen({ user, onBack: _onBack, onSaved }: Props) {
         <Text style={sharedStyles.secondaryButtonText}>{t("new.chooseScreenshot")}</Text>
       </Pressable>
       <Pressable accessibilityLabel={t("a11y.saveBug")} style={sharedStyles.button} disabled={busy} onPress={save}>
-        {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("common.save")}</Text>}
+        {busy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("common.save")}</Text>}
       </Pressable>
       {!!error && <Text style={sharedStyles.error}>{tr(error)}</Text>}
     </ScrollView>
@@ -265,15 +267,15 @@ const styles = StyleSheet.create({
     paddingBottom: 180
   },
   draftCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
   },
   draftTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
@@ -285,9 +287,9 @@ const styles = StyleSheet.create({
     flex: 1
   },
   previewWrap: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 10,
     overflow: "hidden"
@@ -298,8 +300,8 @@ const styles = StyleSheet.create({
   },
   removeImageButton: {
     alignItems: "center",
-    backgroundColor: "#b83227",
-    borderRadius: 8,
+    backgroundColor: "#d9483a",
+    borderRadius: 18,
     height: 34,
     justifyContent: "center",
     position: "absolute",
@@ -319,9 +321,9 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   typeOption: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c8d5ce",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexBasis: "48%",
     flexGrow: 1,
@@ -330,15 +332,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10
   },
   typeOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   typeOptionText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "900"
   },
   typeOptionMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
@@ -353,9 +355,9 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   visibilityOption: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c8d5ce",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minWidth: "47%",
@@ -363,11 +365,11 @@ const styles = StyleSheet.create({
     padding: 10
   },
   visibilityOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   visibilityTitle: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -375,7 +377,7 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   visibilityMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 4

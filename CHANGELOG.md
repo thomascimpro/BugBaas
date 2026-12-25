@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.3.0
+
+- Je speelt in een levende 3D-tuin: elk gebouw is een plek in de app, en 's avonds gaan de lampjes aan.
+- Nieuwe look voor elk scherm, elke knop en elk venster, met een menu waarvan het gekozen pictogram omhoog springt.
+- Alle spellen hebben nieuw beeld. De regels en punten zijn gelijk gebleven.
+- Bubble Swarm is opnieuw gebouwd: schoten gaan niet meer door andere bubbels heen en richten springt niet meer weg.
+- Bug Tower is opnieuw gebouwd: de extra sprong na een salto werkt, je vinger verschuiven telt niet meer als loslaten en het spel is op elke telefoon even snel.
+- Bugs op je scherm laten zich niet zomaar vangen: ze rennen, springen, zigzaggen en draaien weg.
+- Nieuwe laadschermen, en schermen tonen eerder iets. De uitleg voor nieuwe spelers telt 3 stappen in plaats van 11.
+- De app vraagt pas om meldingen als je een melding plaatst of een duel start, en om stappen als je op Zet aan tikt.
+- Opgelost: na een klap ving een onzichtbare vliegenmepper tikken op knoppen op.
+- Opgelost: in een tweede potje Nest Defense deed tikken op bugs lange tijd niets.
+- Opgelost: de rugwind in Bug Glide stopte nooit, spellen liepen door als de app op de achtergrond stond, en in de browser telden snelle tikken niet altijd mee.
+
 ## 3.2.0
 
 - Bugs in je BugDex hebben diepte: open er een en draai hem rond met je vinger.

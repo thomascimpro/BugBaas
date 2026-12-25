@@ -65,7 +65,13 @@ export async function initializePhoneNotifications(): Promise<void> {
       vibrationPattern: [0, 250, 120, 250]
     });
   }
+}
+
+/** Shows the phone's question at a moment it makes sense: after a report, a challenge or a hunt. */
+export async function askForPhoneNotifications(user: User): Promise<User | null> {
+  await initializePhoneNotifications();
   await Notifications.requestPermissionsAsync();
+  return registerPhoneNotificationsForUser(user);
 }
 
 export async function registerPhoneNotificationsForUser(user: User): Promise<User | null> {
@@ -113,6 +119,7 @@ export async function showPhoneNotification(notification: AppNotification): Prom
 export async function scheduleBuddyTaskNotification(input: { actionLabel: string; body: string; endsAt: number; taskId: string; xp: number }): Promise<string> {
   if (Platform.OS !== "android") return "";
   await initializePhoneNotifications();
+  await Notifications.requestPermissionsAsync();
   const permissions = await Notifications.getPermissionsAsync();
   if (!permissions.granted) return "";
   const seconds = Math.max(1, Math.ceil((input.endsAt - Date.now()) / 1000));

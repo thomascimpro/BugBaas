@@ -1,5 +1,6 @@
 import React from "react";
-import { Image, ImageSourcePropType, StyleSheet, Text, View } from "react-native";
+import { Image, ImageSourcePropType, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 
 declare const require: (path: string) => ImageSourcePropType;
 
@@ -33,12 +34,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#e8f1e6",
     borderColor: "#cbd8cf",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center"
   },
   rank: {
-    color: "#17211c",
+    color: "#14332a",
     fontSize: 16,
     fontWeight: "900"
   }

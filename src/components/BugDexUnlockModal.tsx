@@ -1,5 +1,8 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Image, ImageSourcePropType, Modal, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, ImageSourcePropType, Modal, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
+import { StagePicture } from "./GardenWorld";
+import { BusyText } from "./loading";
 import { MotionPressable as Pressable, Float3D, LeafBurst, Pop } from "./motion";
 import { BugDexDropResult } from "../services/bugDexService";
 import { useFeelPreferences, vibrate } from "../services/feelPreferences";
@@ -51,29 +54,29 @@ const premiumRarityStyles: Record<"Episch" | "Legendarisch" | "Mythisch", {
   Episch: {
     accent: "#47b7d0",
     auraSource: require("../../assets/generated/bugdex_popup_aura_epic.png"),
-    background: "#eefaff",
+    background: "#0c3340",
     border: "#1d839b",
     glow: "#78e7ff",
     label: "EPISCHE VONDST",
-    text: "#0d5263"
+    text: "#c4f3ff"
   },
   Legendarisch: {
     accent: "#f5b84b",
     auraSource: require("../../assets/generated/bugdex_popup_aura_legendary.png"),
-    background: "#fff8e8",
+    background: "#43230e",
     border: "#d84b35",
     glow: "#ffd66b",
     label: "LEGENDARISCH",
-    text: "#8a271c"
+    text: "#ffe1a3"
   },
   Mythisch: {
     accent: "#b78cff",
     auraSource: require("../../assets/generated/bugdex_popup_aura_legendary.png"),
-    background: "#f7f0ff",
+    background: "#2b1650",
     border: "#7c3aed",
     glow: "#d8b4fe",
     label: "MYTHISCH",
-    text: "#4c1d95"
+    text: "#e8d5ff"
   }
 };
 
@@ -128,7 +131,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
   if (!drop) return null;
   const isPointsReward = drop.rewardType === "points";
   const isDailyReward = drop.source === "daily_login";
-  const rarityColor = isPointsReward ? "#d7bd57" : rarityColors[drop.entry.rarity];
+  const rarityColor = isPointsReward ? "#f5c542" : rarityColors[drop.entry.rarity];
   const premiumStyle = !isPointsReward && (drop.entry.rarity === "Episch" || drop.entry.rarity === "Legendarisch" || drop.entry.rarity === "Mythisch")
     ? premiumRarityStyles[drop.entry.rarity]
     : null;
@@ -140,7 +143,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
         ? t("bugdex.legendary")
         : t("bugdex.mythic")
     : "";
-  const starColor = isPointsReward ? "#d7bd57" : rarityStarColors[drop.entry.rarity];
+  const starColor = isPointsReward ? "#f5c542" : rarityStarColors[drop.entry.rarity];
   const starCount = isPointsReward ? 0 : rarityStars[drop.entry.rarity];
   const bugFact = isPointsReward ? t("bugdex.dailyLogin") : bugDexEntryFact(drop.entry, t);
   const title = isDailyReward ? t("bugdex.daily") : drop.source === "combine" ? t("bugdex.combineDone") : drop.isNew ? t("bugdex.unlocked") : t("bugdex.duplicate");
@@ -178,6 +181,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
           <Text style={[styles.kicker, premiumStyle && { color: premiumStyle.text }]}>{title}</Text>
           <Text style={[styles.subtitle, premiumStyle && { color: premiumStyle.text }]}>{subtitle}</Text>
           <View style={styles.artStage}>
+            <View style={styles.stagePicture}><StagePicture night /></View>
             {!isPointsReward && drop.isNew && !quick && <LeafBurst key={revealId} colors={[rarityColor, starColor, premiumStyle?.accent ?? "#7cc46a"]} count={leavesByRarity[drop.entry.rarity]} />}
             {premiumStyle && (
               <>
@@ -203,7 +207,7 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
           <Text style={[styles.meta, premiumStyle && { color: premiumStyle.text }]}>{bugFact}</Text>
           {!!streakText && <Text style={styles.streak}>{streakText}</Text>}
           <Pressable disabled={busy} style={[styles.button, busy && styles.buttonDisabled, premiumStyle && { backgroundColor: premiumStyle.border }]} onPress={closeDeliberately}>
-            <Text style={styles.buttonText}>{busy ? "..." : t("bugdex.nice")}</Text>
+            <BusyText busy={Boolean(busy)} style={styles.buttonText}>{t("bugdex.nice")}</BusyText>
           </Pressable>
         </Animated.View>
       </View>
@@ -212,18 +216,23 @@ export function BugDexUnlockModal({ busy = false, drop, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
+  stagePicture: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 26,
+    overflow: "hidden"
+  },
   backdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.58)",
+    backgroundColor: "rgba(20,51,42,0.58)",
     flex: 1,
     justifyContent: "center",
     padding: 24
   },
   card: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     padding: 22,
     width: "100%"
@@ -232,7 +241,7 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     elevation: 10,
     paddingTop: 24,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { height: 10, width: 0 },
     shadowOpacity: 0.22,
     shadowRadius: 18
@@ -247,7 +256,7 @@ const styles = StyleSheet.create({
     top: 0
   },
   kicker: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 16,
     fontWeight: "900",
     marginBottom: 4,
@@ -265,19 +274,19 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   subtitle: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "900",
     marginBottom: 10
   },
   artStage: {
     alignItems: "center",
-    height: 156,
+    height: 214,
     justifyContent: "center",
-    width: 156
+    width: "100%"
   },
   glow: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 78,
     height: 156,
     position: "absolute",
@@ -309,7 +318,7 @@ const styles = StyleSheet.create({
     zIndex: 4
   },
   name: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 28,
     fontWeight: "900",
     marginTop: 8,
@@ -324,23 +333,23 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "900",
     lineHeight: 22,
-    textShadowColor: "rgba(16,32,24,0.18)",
+    textShadowColor: "rgba(20,51,42,0.18)",
     textShadowOffset: { height: 1, width: 0 },
     textShadowRadius: 2
   },
   meta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 15,
     fontWeight: "900",
     marginTop: 4
   },
   pointsReward: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 54,
     fontWeight: "900"
   },
   streak: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 13,
     fontWeight: "900",
     marginTop: 8,
@@ -348,8 +357,8 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     marginTop: 18,
     paddingHorizontal: 28,
     paddingVertical: 14

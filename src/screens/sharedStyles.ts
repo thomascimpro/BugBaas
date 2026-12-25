@@ -7,23 +7,23 @@ export const sharedStyles = StyleSheet.create({
     paddingBottom: 132
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 28,
     fontWeight: "900",
     marginBottom: 8
   },
   subtitle: {
-    color: "#51665d",
+    color: "#cfe6d6",
     fontSize: 15,
     lineHeight: 21,
     marginBottom: 18
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderBottomColor: "#0c4a33",
+    backgroundColor: "#128255",
+    borderBottomColor: "#0b5a3a",
     borderBottomWidth: 4,
-    borderRadius: 8,
+    borderRadius: 18,
     elevation: 4,
     marginTop: 10,
     padding: 15,
@@ -34,9 +34,9 @@ export const sharedStyles = StyleSheet.create({
   },
   secondaryButton: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     borderBottomWidth: 4,
     marginTop: 10,
@@ -44,10 +44,10 @@ export const sharedStyles = StyleSheet.create({
   },
   dangerButton: {
     alignItems: "center",
-    backgroundColor: "#b83227",
-    borderBottomColor: "#7c1f17",
+    backgroundColor: "#d9483a",
+    borderBottomColor: "#8f2b20",
     borderBottomWidth: 4,
-    borderRadius: 8,
+    borderRadius: 18,
     marginTop: 10,
     padding: 14
   },
@@ -56,25 +56,25 @@ export const sharedStyles = StyleSheet.create({
     fontWeight: "800"
   },
   secondaryButtonText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "800"
   },
   input: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#cfd8d3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#17211c",
+    color: "#ffffff",
     marginBottom: 10,
     padding: 12
   },
   label: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "800",
     marginBottom: 6
   },
   error: {
-    color: "#b83227",
+    color: "#f2a49c",
     fontWeight: "700",
     marginTop: 8
   },

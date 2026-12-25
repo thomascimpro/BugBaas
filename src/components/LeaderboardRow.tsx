@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable } from "./motion";
 import { entryByBugId } from "../services/bugDexService";
 import { BugDexRarity, bugDexEntries } from "../services/pointsService";
@@ -11,9 +12,9 @@ import { CharacterAvatarImage } from "./CharacterAvatarImage";
 import { MedalIcon } from "./MedalIcon";
 
 const topThreeStyles = [
-  { border: "#d7bd57", background: "#fff7d6", shine: "#f4d76a", pill: "#6f560c", pillText: "#fff7d6", bugId: "doodshoofdvlinder" },
-  { border: "#b9c1c8", background: "#f3f6f7", shine: "#dfe5e8", pill: "#5d6870", pillText: "#ffffff", bugId: "boktor" },
-  { border: "#b87842", background: "#fff0df", shine: "#e2a56d", pill: "#7b431f", pillText: "#ffffff", bugId: "duizendpoot" }
+  { border: "#f5c542", background: "rgba(74,56,8,0.94)", shine: "#f4d76a", pill: "#6f560c", pillText: "#fff7d6", bugId: "doodshoofdvlinder" },
+  { border: "#b9c1c8", background: "rgba(44,58,64,0.94)", shine: "#dfe5e8", pill: "#5d6870", pillText: "#ffffff", bugId: "boktor" },
+  { border: "#b87842", background: "rgba(74,42,20,0.94)", shine: "#e2a56d", pill: "#7b431f", pillText: "#ffffff", bugId: "duizendpoot" }
 ];
 
 export type LastCatchSummary = {
@@ -44,7 +45,7 @@ export function LeaderboardRow({ index, lastCatch, metricLabel, metricValue, use
   const medal = topThreeStyles[index];
   const status = presenceLabel(user, t);
   const lastCatchEntry = lastCatch ? entryByBugId(lastCatch.bugId) : null;
-  const lastCatchColor = lastCatch ? rarityColors[lastCatch.rarity] : "#c6d3cc";
+  const lastCatchColor = lastCatch ? rarityColors[lastCatch.rarity] : "rgba(255,255,255,0.18)";
 
   return (
     <Pressable enterIndex={index} style={[styles.row, medal ? { backgroundColor: medal.background, borderColor: medal.border } : styles.standardRow, medal && styles.topThreeRow, isLeader && styles.leader]} onPress={onPress}>
@@ -103,18 +104,17 @@ function formatLastCaughtAt(value: string, t: (key: string, params?: Record<stri
 const styles = StyleSheet.create({
   row: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 2,
-    elevation: 2,
     flexDirection: "row",
     gap: 10,
     minHeight: 128,
     marginBottom: 10,
     overflow: "hidden",
     padding: 12,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 6
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   name: {
-    color: "#17211c",
+    color: "#ffffff",
     flex: 1,
     flexShrink: 1,
     fontSize: 16,
@@ -174,9 +174,9 @@ const styles = StyleSheet.create({
     lineHeight: 20
   },
   status: {
-    backgroundColor: "#e8f1e6",
-    borderRadius: 8,
-    color: "#15724f",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
+    color: "#94fad1",
     flexShrink: 1,
     fontSize: 9,
     fontWeight: "900",
@@ -185,11 +185,11 @@ const styles = StyleSheet.create({
     paddingVertical: 2
   },
   leaderStatus: {
-    backgroundColor: "#102018",
-    color: "#d7bd57"
+    backgroundColor: "rgba(13,48,34,0.92)",
+    color: "#ffd95e"
   },
   subMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 1
@@ -203,8 +203,8 @@ const styles = StyleSheet.create({
   },
   lastCatchBug: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     borderWidth: 2,
     height: 38,
     justifyContent: "center",
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   lastCatchTitle: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     lineHeight: 14
@@ -228,9 +228,9 @@ const styles = StyleSheet.create({
     marginTop: 1
   },
   noCatchText: {
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
-    color: "#52665d",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     paddingHorizontal: 7,
@@ -238,20 +238,20 @@ const styles = StyleSheet.create({
   },
   scorePill: {
     alignItems: "center",
-    backgroundColor: "#e8f1e6",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     flexShrink: 0,
     width: 66,
     paddingHorizontal: 8,
     paddingVertical: 7
   },
   points: {
-    color: "#1d6f52",
+    color: "#9ef0d3",
     fontSize: 18,
     fontWeight: "900"
   },
   pointsLabel: {
-    color: "#66756f",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "800",
     maxWidth: "100%"

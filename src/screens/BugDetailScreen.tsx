@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BugLoader, BusyDots } from "../components/loading";
 import { MotionPressable as Pressable } from "../components/motion";
 import { SeverityBadge } from "../components/SeverityBadge";
 import { StatusBadge } from "../components/StatusBadge";
@@ -16,10 +18,10 @@ const statuses: BugStatus[] = ["Bevestigd", "In behandeling", "Gefixt"];
 const severities: BugReport["severity"][] = ["Laag", "Normaal", "Hoog", "Kritiek"];
 const reactions = ["🐞", "🪲", "🐛", "💥", "🔥", "🎉"];
 const reportTypeMeta: Record<ReportType, { labelKey: string; color: string; background: string }> = {
-  bug: { labelKey: "report.badge.bug", color: "#b83227", background: "#fff1ef" },
-  tip: { labelKey: "report.badge.tip", color: "#15724f", background: "#e9f6ef" },
-  workaround: { labelKey: "report.badge.workaround", color: "#6b4bb3", background: "#f0ecff" },
-  idea: { labelKey: "report.badge.idea", color: "#986b08", background: "#fff7d7" }
+  bug: { labelKey: "report.badge.bug", color: "#f2a49c", background: "rgba(245,110,95,0.24)" },
+  tip: { labelKey: "report.badge.tip", color: "#94fad1", background: "rgba(90,220,160,0.2)" },
+  workaround: { labelKey: "report.badge.workaround", color: "#bba8e6", background: "rgba(160,130,255,0.24)" },
+  idea: { labelKey: "report.badge.idea", color: "#ffdc8f", background: "rgba(255,205,80,0.22)" }
 };
 
 type Props = {
@@ -212,7 +214,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
           <TextInput multiline style={[sharedStyles.input, styles.editInput]} value={editSteps} onChangeText={setEditSteps} />
           <View style={sharedStyles.row}>
             <Pressable style={sharedStyles.button} disabled={editBusy} onPress={saveEdit}>
-              {editBusy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("common.save")}</Text>}
+              {editBusy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("common.save")}</Text>}
             </Pressable>
             <Pressable style={sharedStyles.secondaryButton} disabled={editBusy} onPress={() => setEditing(false)}>
               <Text style={sharedStyles.secondaryButtonText}>{t("common.cancel")}</Text>
@@ -231,7 +233,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
         </View>
         <Pressable style={hasVoted ? styles.votedButton : styles.plusButton} disabled={voteBusy || !canUpvote} onPress={toggleUpvote}>
           {voteBusy ? (
-            <ActivityIndicator color="#ffffff" />
+            <BusyDots color="#ffffff" />
           ) : (
             <Text style={styles.plusButtonText}>{canUpvote ? (hasVoted ? t("detail.voted") : "+1") : t("detail.ownReport")}</Text>
           )}
@@ -241,7 +243,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
       <Text style={sharedStyles.subtitle}>{bug.description}</Text>
       <Text style={sharedStyles.label}>{isBug ? t("new.reproSteps") : t("new.extraInfo")}</Text>
       <Text style={sharedStyles.subtitle}>{bug.steps || t("detail.emptySteps")}</Text>
-      {bug.screenshotDataUrl && <Image source={{ uri: bug.screenshotDataUrl }} style={{ height: 220, borderRadius: 8, marginBottom: 14 }} />}
+      {bug.screenshotDataUrl && <Image source={{ uri: bug.screenshotDataUrl }} style={{ height: 220, borderRadius: 18, marginBottom: 14 }} />}
       <View style={styles.commentsCard}>
         <Text style={styles.sectionTitle}>{t("detail.comments")}</Text>
         <View style={styles.reactions}>
@@ -261,7 +263,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
           onChangeText={setCommentText}
         />
         <Pressable accessibilityLabel={t("a11y.postComment")} style={sharedStyles.button} disabled={commentBusy} onPress={submitComment}>
-          {commentBusy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.postComment")}</Text>}
+          {commentBusy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.postComment")}</Text>}
         </Pressable>
         {comments.length ? (
           <View style={styles.commentList}>
@@ -284,7 +286,7 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
       {canUpdateStatus && bug.status !== "Gefixt" && (
         <>
           <Text style={sharedStyles.label}>{t("detail.changeStatus")}</Text>
-          {busy && <ActivityIndicator />}
+          {busy && <BugLoader />}
           <View style={sharedStyles.row}>
             {statuses.map((status) => (
               <Pressable key={status} style={sharedStyles.secondaryButton} onPress={() => changeStatus(status)}>
@@ -296,13 +298,13 @@ export function BugDetailScreen({ bug, user, onBack, onBugChanged, onCommentAdde
             <Text style={sharedStyles.buttonText}>{t("detail.markFixed")}</Text>
           </Pressable>
           <Pressable style={styles.deleteButton} disabled={deleteBusy} onPress={confirmDelete}>
-            {deleteBusy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.deleteReport")}</Text>}
+            {deleteBusy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.deleteReport")}</Text>}
           </Pressable>
         </>
       )}
       {(!canUpdateStatus || bug.status === "Gefixt") && user.uid === bug.reporterId && (
         <Pressable style={styles.deleteButton} disabled={deleteBusy} onPress={confirmDelete}>
-          {deleteBusy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.deleteReport")}</Text>}
+          {deleteBusy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("detail.deleteReport")}</Text>}
         </Pressable>
       )}
       {!!error && <Text style={sharedStyles.error}>{tr(error)}</Text>}
@@ -318,9 +320,9 @@ const styles = StyleSheet.create({
     paddingBottom: 160
   },
   editCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 14,
     padding: 12
@@ -329,9 +331,9 @@ const styles = StyleSheet.create({
     minHeight: 90
   },
   commentsCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 14,
     padding: 12
@@ -344,7 +346,7 @@ const styles = StyleSheet.create({
   },
   typeBadge: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: 30,
@@ -355,34 +357,34 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   organizationPanel: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 14,
     padding: 12
   },
   organizationLabel: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     textTransform: "uppercase"
   },
   organizationValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900",
     marginTop: 3
   },
   profileLink: {
-    color: "#15724f",
+    color: "#94fad1",
     fontWeight: "900"
   },
   upvotePanel: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -391,19 +393,19 @@ const styles = StyleSheet.create({
   },
   upvoteStat: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     minWidth: 74,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   upvoteValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 22,
     fontWeight: "900"
   },
   upvoteLabel: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900"
   },
@@ -412,20 +414,20 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   upvoteInfoTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   upvoteInfoText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   plusButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     height: 52,
     justifyContent: "center",
     minWidth: 70,
@@ -433,8 +435,8 @@ const styles = StyleSheet.create({
   },
   votedButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     height: 52,
     justifyContent: "center",
     minWidth: 82,
@@ -446,7 +448,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   sectionTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginBottom: 8
@@ -459,17 +461,17 @@ const styles = StyleSheet.create({
   },
   reactionButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
     width: 42
   },
   reactionButtonActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   reactionText: {
     fontSize: 20
@@ -484,8 +486,8 @@ const styles = StyleSheet.create({
   },
   commentItem: {
     alignItems: "flex-start",
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     flexDirection: "row",
     gap: 8,
     padding: 10
@@ -497,15 +499,15 @@ const styles = StyleSheet.create({
     flex: 1
   },
   commentAuthor: {
-    color: "#102018",
+    color: "#ffffff",
     fontWeight: "900"
   },
   commentText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     marginTop: 2
   },
   emptyComments: {
-    color: "#77847f",
+    color: "#cfe6d6",
     fontWeight: "800",
     marginTop: 10
   },

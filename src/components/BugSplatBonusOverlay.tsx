@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, Easing, Modal, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "./AppText";
 import { PopIn } from "./motion";
 import { allBugArtIds, BugArtId } from "../services/bugArt";
 import { useFeelPreferences, vibrate } from "../services/feelPreferences";
@@ -124,14 +125,14 @@ export function BugSplatBonusOverlay({ visible, onSkip }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(238,246,237,0.94)",
+    backgroundColor: "rgba(13,48,34,0.92)",
     overflow: "hidden"
   },
   header: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -149,7 +150,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   meta: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -162,8 +163,8 @@ const styles = StyleSheet.create({
   },
   skipButton: {
     alignSelf: "center",
-    backgroundColor: "rgba(16,32,24,0.78)",
-    borderRadius: 8,
+    backgroundColor: "rgba(20,51,42,0.78)",
+    borderRadius: 18,
     bottom: 26,
     paddingHorizontal: 18,
     paddingVertical: 9,

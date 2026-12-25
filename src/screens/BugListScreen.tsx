@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { SkeletonList } from "../components/loading";
 import { MotionPressable as Pressable } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugCard } from "../components/BugCard";
@@ -158,7 +160,7 @@ export function BugListScreen({ onBack, onNew, onSelect }: Props) {
         </ScrollView>
       )}
 
-      {loading ? <ActivityIndicator /> : (
+      {loading ? <SkeletonList height={118} /> : (
         <FlatList
           data={visibleReports}
           keyExtractor={(bug) => bug.id}
@@ -233,14 +235,14 @@ const styles = StyleSheet.create({
     flex: 1
   },
   subtitle: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800"
   },
   newButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     flexDirection: "row",
     gap: 8,
     minHeight: 54,
@@ -257,11 +259,11 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   searchInput: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c8d5ce",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#17211c",
+    color: "#ffffff",
     flex: 1,
     fontWeight: "800",
     minHeight: 46,
@@ -269,8 +271,8 @@ const styles = StyleSheet.create({
   },
   resetButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     justifyContent: "center",
     minHeight: 46,
     paddingHorizontal: 12
@@ -289,20 +291,20 @@ const styles = StyleSheet.create({
   },
   filterPill: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#cbd8d1",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
     paddingHorizontal: 14
   },
   filterPillActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   filterText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
@@ -311,9 +313,9 @@ const styles = StyleSheet.create({
   },
   projectButton: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#cbd8d1",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -322,16 +324,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12
   },
   projectButtonText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "900"
   },
   projectButtonPlaceholder: {
-    color: "#53645d"
+    color: "#cfe6d6"
   },
   projectMenu: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#cbd8d1",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     flexWrap: "wrap",
@@ -340,15 +342,15 @@ const styles = StyleSheet.create({
     padding: 8
   },
   projectOption: {
-    borderRadius: 8,
+    borderRadius: 18,
     paddingHorizontal: 10,
     paddingVertical: 9
   },
   projectOptionActive: {
-    backgroundColor: "#15724f"
+    backgroundColor: "#128255"
   },
   projectOptionText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -357,20 +359,20 @@ const styles = StyleSheet.create({
   },
   statusPill: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d8e2dc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 36,
     justifyContent: "center",
     paddingHorizontal: 12
   },
   statusPillActive: {
-    backgroundColor: "#102018",
-    borderColor: "#102018"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,255,255,0.18)"
   },
   statusText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -386,36 +388,36 @@ const styles = StyleSheet.create({
   },
   empty: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 10,
     padding: 24
   },
   emptyTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900",
     marginTop: 8
   },
   emptyText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontWeight: "800",
     marginTop: 4,
     textAlign: "center"
   },
   backButton: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: 48
   },
   backButtonText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "900"
   }
 });

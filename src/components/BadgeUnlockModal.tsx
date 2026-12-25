@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Image, Modal, StyleSheet, Text, View } from "react-native";
+import { Animated, Image, Modal, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable, Float3D, LeafBurst } from "./motion";
 import { getBadgeArtSource } from "../services/badgeArt";
 import { useFeelPreferences, vibrate } from "../services/feelPreferences";
@@ -73,16 +74,16 @@ export function BadgeUnlockModal({ badge, onClose }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.62)",
+    backgroundColor: "rgba(20,51,42,0.62)",
     flex: 1,
     justifyContent: "center",
     padding: 24
   },
   card: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 3,
     maxWidth: 440,
     overflow: "hidden",
@@ -90,7 +91,7 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   topBar: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     height: 8,
     left: 0,
     position: "absolute",
@@ -98,14 +99,14 @@ const styles = StyleSheet.create({
     top: 0
   },
   kicker: {
-    color: "#8a6d12",
+    color: "#fae293",
     fontSize: 13,
     fontWeight: "900",
     marginTop: 8,
     textTransform: "uppercase"
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 28,
     fontWeight: "900",
     marginTop: 4,
@@ -126,16 +127,17 @@ const styles = StyleSheet.create({
     width: 172
   },
   badgeImage: {
+    borderRadius: 75,
     height: 150,
     width: 150
   },
   fallbackBadge: {
-    color: "#8a6d12",
+    color: "#fae293",
     fontSize: 88,
     fontWeight: "900"
   },
   description: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900",
     lineHeight: 21,
@@ -143,7 +145,7 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   body: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "800",
     lineHeight: 19,
@@ -152,8 +154,8 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     marginTop: 18,
     minWidth: 150,
     paddingHorizontal: 22,

@@ -2,6 +2,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { addDoc, collection } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "../firebase";
 import { ArcadeMode, ArcadeRunResult } from "../types";
+import { seededNumber } from "./seededNumber";
+
+export { seededNumber };
 
 type RankedArcadeRunContext = {
   duelId: string;
@@ -16,16 +19,6 @@ export function createArcadeSeed(mode: ArcadeMode, id: string, version = 1, diff
   return `${mode}:${id}:v${version}:${difficulty}`;
 }
 
-export function seededNumber(seed: string, index: number): number {
-  const text = `${seed}:${index}`;
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) / 4294967295;
-}
-
 export function seededLane(seed: string, index: number): 0 | 1 | 2 {
   return Math.floor(seededNumber(seed, index) * 3) as 0 | 1 | 2;
 }
@@ -38,10 +31,14 @@ export async function loadArcadeHighScore(uid: string, mode: ArcadeMode): Promis
 
 export async function saveArcadeHighScore(uid: string, mode: ArcadeMode, score: number): Promise<number> {
   const nextScore = Math.max(0, Math.floor(score));
-  const current = await loadArcadeHighScore(uid, mode);
-  const highScore = Math.max(current, nextScore);
-  await AsyncStorage.setItem(highScoreKey(uid, mode), String(highScore));
-  return highScore;
+  try {
+    const highScore = Math.max(await loadArcadeHighScore(uid, mode), nextScore);
+    await AsyncStorage.setItem(highScoreKey(uid, mode), String(highScore));
+    return highScore;
+  } catch {
+    // A full or broken phone storage may never keep a finished (ranked) game from ending.
+    return nextScore;
+  }
 }
 
 export async function saveArcadeRunResult(uid: string, result: ArcadeRunResult, context?: RankedArcadeRunContext): Promise<void> {

@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, GestureResponderEvent, Image, ImageSourcePropType, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, GestureResponderEvent, Image, ImageSourcePropType, LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
 import { createArcadeSeed, loadArcadeHighScore, saveArcadeHighScore, seededNumber } from "../../services/arcadeResultService";
+import { BugArtId } from "../../services/bugArt";
 import { arcadeSquadAssistForUser } from "../../services/bugSquadGameBalance";
+import { useI18n } from "../../services/i18n";
 import { playBugSound } from "../../services/soundService";
 import { ArcadeRunResult, User } from "../../types";
+import { Text } from "../AppText";
 import { BugArtImage } from "../BugArtImage";
+import { MotionPressable } from "../motion";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
-import { SpriteCrop } from "./SpriteCrop";
-import { GameClock } from "./gameClock";
+import { FloatingText, GameFrame, GameReady, GameResult, Glider, HudChip, Shake, Sparks, StepClock, gameArt, useGameLoop } from "./gameUi";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
 type State = "ready" | "result" | "running";
@@ -17,6 +20,8 @@ type EnemyKind = "armored" | "boss" | "fast" | "healer" | "normal" | "swarm" | "
 type Tower = { cooldownUntil: number; id: string; kind?: TowerKind; level: number; x: number; y: number };
 type Enemy = { hp: number; id: string; kind: EnemyKind; maxHp: number; progress: number; slowUntil: number; speed: number };
 type ManualImpact = { id: string; x: number; y: number };
+type TowerShot = { color: string; from: { x: number; y: number }; id: string; to: { x: number; y: number } };
+type Kill = { coins: number; id: string; x: number; y: number };
 type SlowZone = { id: string; progress: number; until: number };
 
 const durationMs = 150000;
@@ -30,13 +35,13 @@ const healerAuraRange = 0.13;
 const referenceFieldWidth = 360;
 const maxFieldScale = 2;
 const gameZoomScale = 0.82;
-const arcadeShowcaseImage = require("../../../assets/generated/arcade-showcase.png");
-const nestImage = require("../../../assets/minigames/extracted/nest_nest.png");
+const fieldImage = require("../../../assets/games/nestveld.jpg");
+const sprayImage = require("../../../assets/generated/bugspray-hd.png");
 const towerCost: Record<TowerKind, number> = { rapid: 45, slow: 65, heavy: 80 };
 const towerImage: Record<TowerKind, ImageSourcePropType> = {
-  heavy: require("../../../assets/minigames/extracted/nest_stink_bomb.png"),
-  rapid: require("../../../assets/minigames/extracted/nest_leaf_shield.png"),
-  slow: require("../../../assets/minigames/extracted/nest_web_tower.png")
+  heavy: gameArt.torenZwaar,
+  rapid: gameArt.torenSnel,
+  slow: gameArt.torenWeb
 };
 const towerSlots: Tower[] = [
   { cooldownUntil: 0, id: "a", level: 0, x: 24, y: 24 },
@@ -57,6 +62,7 @@ const path = [
 ];
 
 export function NestDefenseGame({ onBack, onResult, practice = false, ranked = false, seed, user }: Props) {
+  const { t } = useI18n();
   const squadAssist = useMemo(() => arcadeSquadAssistForUser(user), [user.activeBugSquad]);
   const [state, setState] = useState<State>("ready");
   const [bestScore, setBestScore] = useState(0);
@@ -78,6 +84,13 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   const [impacts, setImpacts] = useState<ManualImpact[]>([]);
   const [slowZones, setSlowZones] = useState<SlowZone[]>([]);
   const [fieldScale, setFieldScale] = useState(1);
+  const [field, setField] = useState({ height: 0, width: 0 });
+  const [shots, setShots] = useState<TowerShot[]>([]);
+  const [kills, setKills] = useState<Kill[]>([]);
+  const [leaks, setLeaks] = useState(0);
+  const shotsRef = useRef<Array<TowerShot & { until: number }>>([]);
+  const killListRef = useRef<Array<Kill & { until: number }>>([]);
+  const effectId = useRef(0);
   const enemiesRef = useRef<Enemy[]>([]);
   const towersRef = useRef<Tower[]>(towerSlots);
   const coinsRef = useRef(150);
@@ -99,7 +112,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
   const spawnedBossWavesRef = useRef<Set<number>>(new Set());
   const fieldRef = useRef<View>(null);
   const lastLeakSoundAtRef = useRef(0);
-  const clockRef = useRef(new GameClock());
+  const clockRef = useRef(new StepClock());
   const seedRef = useRef(createArcadeSeed("nest_defense", user.uid));
   const statsRef = useRef({ startAt: 0 });
   const finishedRef = useRef(false);
@@ -112,17 +125,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     return () => { active = false; };
   }, [user.uid]);
 
-  useEffect(() => {
-    if (state !== "running") return;
-    const id = setInterval(tick, tickMs);
-    return () => clearInterval(id);
-  }, [state, squadAssist.nestDefense.slowMultiplier]);
-
-  useEffect(() => {
-    if (practice || state === "result") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
-    return () => subscription.remove();
-  }, [practice, state]);
+  useGameLoop(tickMs, state === "running", tick);
 
   function start() {
     const startingHp = 13 + squadAssist.nestDefense.startingHpBonus;
@@ -142,6 +145,8 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     manualComboRef.current = 0;
     maxManualComboRef.current = 0;
     lastManualKillAtRef.current = 0;
+    // The clock starts at zero again, so a button press of the previous round may not block taps in this one.
+    lastControlTapAtRef.current = -1000;
     manualCooldownUntilRef.current = 0;
     tapDamageLevelRef.current = 1;
     tapSpeedLevelRef.current = 1;
@@ -164,6 +169,11 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     setManualCombo(0);
     setImpacts([]);
     setSlowZones([]);
+    shotsRef.current = [];
+    killListRef.current = [];
+    setShots([]);
+    setKills([]);
+    setLeaks(0);
     setRemainingMs(durationMs);
     setResult(null);
     setState("running");
@@ -172,17 +182,23 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
 
   function updateFieldLayout(event: LayoutChangeEvent) {
     const { height, width } = event.nativeEvent.layout;
+    setField({ height, width });
     const nextScale = gameZoomScale * Math.max(1, Math.min(maxFieldScale, width / referenceFieldWidth));
     setFieldScale((current) => Math.abs(current - nextScale) < 0.02 ? current : nextScale);
   }
 
   function tick() {
+    if (finishedRef.current) return;
     const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
     if (elapsed >= durationMs) return finish(true);
     setRemainingMs(durationMs - elapsed);
     waveRef.current = 1 + Math.floor(elapsed / 9000);
     setWave(waveRef.current);
+    if (manualComboRef.current && now - lastManualKillAtRef.current >= 3200) {
+      manualComboRef.current = 0;
+      setManualCombo(0);
+    }
     slowZonesRef.current = slowZonesRef.current.filter((zone) => zone.until > now);
     setSlowZones(slowZonesRef.current);
     let nextEnemies = moveEnemies(enemiesRef.current, now);
@@ -192,6 +208,11 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     enemiesRef.current = nextEnemies;
     setEnemies(nextEnemies);
     setTowers([...towersRef.current]);
+    shotsRef.current = shotsRef.current.filter((item) => item.until > now);
+    killListRef.current = killListRef.current.filter((item) => item.until > now);
+    setShots(shotsRef.current);
+    setKills(killListRef.current);
+    setLeaks(leakRef.current);
     setCoins(coinsRef.current);
     setHp(hpRef.current);
     setScore(scoreRef.current);
@@ -225,6 +246,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
       const target = pickTarget(next, tower, now);
       if (!target) return tower;
       const spec = towerSpec(tower.kind, tower.level, target.kind, squadAssist.nestDefense.damageMultiplier, squadAssist.nestDefense.fireRateMultiplier);
+      shotsRef.current.push({ color: tower.kind === "slow" ? "#8fe9ff" : tower.kind === "heavy" ? "#8ee04b" : "#ffd95e", from: { x: tower.x, y: tower.y - 4 }, id: `shot:${effectId.current += 1}`, to: pointOnPath(target.progress), until: now + 320 });
       next = damageEnemy(next, target.id, spec.damage, now, false, spec.slowMs, tower.kind);
       return { ...tower, cooldownUntil: now + spec.cooldownMs };
     });
@@ -386,6 +408,7 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
 
   function scoreKill(enemy: Enemy, manual: boolean, now: number) {
     killsRef.current += 1;
+    killListRef.current.push({ coins: coinReward(enemy.kind), id: `kill:${effectId.current += 1}`, until: now + 900, ...pointOnPath(enemy.progress) });
     coinsRef.current += coinReward(enemy.kind);
     scoreRef.current += killScore(enemy.kind);
     if (manual) {
@@ -437,157 +460,166 @@ export function NestDefenseGame({ onBack, onResult, practice = false, ranked = f
     });
   }
 
-  function back() {
-    if (!practice && state !== "result") return;
-    if (practice) {
-      onBack();
-      return;
-    }
-    if (state === "running") {
-      Alert.alert("Leave Nest Defense?", "Your run stops if you go back now.", [{ text: "Stay", style: "cancel" }, { text: "Leave", style: "destructive", onPress: onBack }]);
-      return;
-    }
-    onBack();
-  }
-
   const now = clockRef.current.now();
   const maxNestHp = 13 + squadAssist.nestDefense.startingHpBonus;
   const tapDamageCost = tapDamageLevel >= maxTapUpgradeLevel ? null : tapUpgradeCost("damage", tapDamageLevel);
   const tapSpeedCost = tapSpeedLevel >= maxTapUpgradeLevel ? null : tapUpgradeCost("speed", tapSpeedLevel);
 
+  const px = field.width / 100;
+  const py = field.height / 100;
+  const cooldown = (until: number) => Math.max(0, Math.ceil((until - now) / 1000));
+
   return (
-    <View style={styles.shell}>
-      <View style={styles.header}><View><Text style={styles.title}>Nest Defense</Text><Text style={styles.meta}>Best score: {bestScore}</Text></View>{(practice || state === "result") && <Pressable style={styles.closeButton} onPress={back}><Text style={styles.closeText}>x</Text></Pressable>}</View>
-      {state === "ready" && <Ready onStart={start} />}
+    <GameFrame best={bestScore} onBack={onBack} practice={practice} state={state} title={t("arcade.nestDefense.title")}>
+      {state === "ready" && (
+        <GameReady
+          hero={<Image source={gameArt.nest} style={styles.heroNest} />}
+          onStart={start}
+          testID="nest-defense-start"
+          tips={[{ icon: gameArt.torenSnel, text: t("game.nest.tip1") }, { icon: gameArt.torenZwaar, text: t("game.nest.tip2") }, { icon: gameArt.torenWeb, text: t("game.nest.tip3") }]}
+          title={t("game.nest.goal")}
+        />
+      )}
       {state === "running" && (
-        <View style={styles.game}>
-          <View style={styles.hud}><Text style={styles.hudText}>{Math.ceil(remainingMs / 1000)}s</Text><Text style={styles.hudText}>{score}</Text><Text style={styles.hudText}>Nest {hp}/{maxNestHp}</Text><Text style={styles.hudText}>Coins {coins}</Text><Text style={styles.hudText}>Wave {wave}{isBossWave(wave) ? " Boss" : ""}</Text></View>
-          <Pressable
-            accessibilityLabel="Manual tap attack"
-            ref={fieldRef}
-            style={styles.field}
-            testID="nest-defense-tap-field"
-            onLayout={updateFieldLayout}
-            onPress={manualTapAttack}
-          >
-            <SpriteCrop pointerEvents="none" rect={{ x: 768, y: 20, width: 744, height: 724 }} sheetHeight={1536} sheetWidth={1536} source={arcadeShowcaseImage} style={styles.backgroundArt} />
-            <View pointerEvents="none" style={styles.fieldShade} />
-            <View pointerEvents="none" style={styles.squadOverlay}><ArcadeSquadAssist micro label={`Squad ${squadAssist.activeCount}/3`} user={user} /></View>
-            {pathDots().map((dot, index) => <View key={index} pointerEvents="none" style={[styles.pathDot, { left: `${dot.x}%`, top: `${dot.y}%`, transform: [{ scale: fieldScale }] }]} />)}
-            {slowZones.map((zone) => {
-              const pos = pointOnPath(zone.progress);
-              return <View key={zone.id} pointerEvents="none" style={[styles.slowZone, { left: `${pos.x}%`, top: `${pos.y}%`, transform: [{ scale: fieldScale }] }]} />;
-            })}
-            {towers.map((tower) => <TowerSlot key={tower.id} scale={fieldScale} selectedTower={selectedTower} tower={tower} onPress={() => buyOrUpgrade(tower.id)} />)}
-            <View pointerEvents="none" style={[styles.nest, { transform: [{ scale: fieldScale }] }]}>
-              <LifePips current={hp} max={maxNestHp} />
-              <Image accessibilityIgnoresInvertColors resizeMode="contain" source={nestImage} style={styles.nestImage} />
-            </View>
-            {enemies.map((enemy) => <EnemyView key={enemy.id} enemy={enemy} scale={fieldScale} />)}
-            {impacts.map((impact) => <View key={impact.id} pointerEvents="none" style={[styles.manualImpact, { left: `${impact.x}%`, top: `${impact.y}%`, transform: [{ scale: fieldScale }] }]}><Text style={styles.manualImpactText}>HIT</Text></View>)}
+        <Shake hits={leaks} style={styles.game}>
+          <View style={styles.hud}>
+            <HudChip icon={gameArt.munt} label={String(coins)} />
+            <HudChip icon={gameArt.hart} label={`${Math.max(0, hp)}/${maxNestHp}`} />
+            <HudChip hot={isBossWave(wave)} label={isBossWave(wave) ? t("game.nest.boss", { wave }) : t("game.nest.wave", { wave })} />
+            <HudChip label={`${Math.ceil(remainingMs / 1000)}s`} />
+          </View>
+          <Pressable accessibilityLabel={t("game.nest.tap")} onLayout={updateFieldLayout} onPress={manualTapAttack} ref={fieldRef} style={styles.field} testID="nest-defense-tap-field">
+            <Image fadeDuration={0} resizeMode="stretch" source={fieldImage} style={styles.fieldImage} />
+            {field.height > 0 && (
+              <>
+                {slowZones.map((zone) => { const at = pointOnPath(zone.progress); return <Image key={zone.id} source={gameArt.web} style={[styles.zone, { left: at.x * px - 62, top: at.y * py - 62 }]} />; })}
+                <View pointerEvents="none" style={[styles.nest, { left: field.width - 92, top: 88 * py - 66 }]}><Image source={gameArt.nest} style={styles.nestImage} /></View>
+                {towers.map((tower) => <TowerSlot key={tower.id} coins={coins} left={tower.x * px} onPress={() => buyOrUpgrade(tower.id)} scale={fieldScale} selectedTower={selectedTower} top={tower.y * py} tower={tower} />)}
+                {enemies.map((enemy) => { const at = pointOnPath(enemy.progress); return <Glider key={enemy.id} ms={tickMs} style={styles.above} x={at.x * px - 40} y={at.y * py - 48}><EnemyView angle={pathAngle(enemy.progress)} enemy={enemy} scale={fieldScale} slowed={now < enemy.slowUntil} /></Glider>; })}
+                {shots.map((shot) => <ShotView key={shot.id} color={shot.color} from={{ x: shot.from.x * px, y: shot.from.y * py }} to={{ x: shot.to.x * px, y: shot.to.y * py }} />)}
+                {impacts.map((impact) => <Sparks key={impact.id} x={impact.x * px} y={impact.y * py} />)}
+                {kills.map((kill) => <FloatingText key={kill.id} x={Math.max(60, Math.min(field.width - 60, kill.x * px))} y={kill.y * py - 14}>{`+${kill.coins}`}</FloatingText>)}
+                {manualCombo > 1 && <View pointerEvents="none" style={styles.combo}><HudChip hot label={t("game.chain", { count: manualCombo })} /></View>}
+                <View pointerEvents="none" style={styles.squad}><ArcadeSquadAssist micro label={`${squadAssist.activeCount}/3`} user={user} /></View>
+              </>
+            )}
           </Pressable>
-          <View style={styles.controlDeck}>
-            <View style={styles.abilityBar}>
-              <AbilityButton disabled={now < manualCooldownUntil} label={now < manualCooldownUntil ? `Tap ${Math.ceil((manualCooldownUntil - now) / 1000)}s` : `Tap ${manualDamageForLevel(tapDamageLevel, wave)}` } />
-              <Pressable disabled={now < sprayCooldownUntil} style={[styles.abilityButton, now < sprayCooldownUntil && styles.abilityDisabled]} onPress={useBugSpray}><Text style={styles.abilityText}>{now < sprayCooldownUntil ? `Spray ${Math.ceil((sprayCooldownUntil - now) / 1000)}s` : "Bug spray"}</Text></Pressable>
-              <Pressable disabled={now < stickyCooldownUntil} style={[styles.abilityButton, now < stickyCooldownUntil && styles.abilityDisabled]} onPress={useStickyWeb}><Text style={styles.abilityText}>{now < stickyCooldownUntil ? `Web ${Math.ceil((stickyCooldownUntil - now) / 1000)}s` : "Sticky web"}</Text></Pressable>
-            </View>
-            <View style={styles.tapUpgradeBar}>
-              <Pressable disabled={!tapDamageCost || coins < tapDamageCost} style={[styles.tapUpgradeButton, (!tapDamageCost || coins < tapDamageCost) && styles.tapUpgradeDisabled]} onPress={() => upgradeTap("damage")}>
-                <Text style={styles.tapUpgradeTitle}>Tap DMG Lv{tapDamageLevel}</Text>
-                <Text style={styles.tapUpgradeCost}>{tapDamageCost ? `Up ${tapDamageCost}` : "MAX"}</Text>
-              </Pressable>
-              <Pressable disabled={!tapSpeedCost || coins < tapSpeedCost} style={[styles.tapUpgradeButton, (!tapSpeedCost || coins < tapSpeedCost) && styles.tapUpgradeDisabled]} onPress={() => upgradeTap("speed")}>
-                <Text style={styles.tapUpgradeTitle}>Tap SPD Lv{tapSpeedLevel}</Text>
-                <Text style={styles.tapUpgradeCost}>{tapSpeedCost ? `Up ${tapSpeedCost}` : "MAX"}</Text>
-              </Pressable>
-            </View>
-            <View style={styles.towerBar}>
+          <View style={styles.deck}>
+            <View style={styles.row}>
               {(["rapid", "heavy", "slow"] as TowerKind[]).map((kind) => (
-                <Pressable key={kind} style={[styles.towerButton, selectedTower === kind && styles.towerButtonActive]} onPress={() => setSelectedTower(kind)}>
-                  <Image accessibilityIgnoresInvertColors resizeMode="contain" source={towerImage[kind]} style={styles.towerButtonImage} />
-                  <Text style={styles.towerButtonTitle}>{towerLabel(kind)}</Text>
-                  <Text style={styles.towerButtonMeta}>{towerHint(kind)}</Text>
-                  <Text style={styles.towerButtonMeta}>Build {towerCost[kind]}</Text>
-                </Pressable>
+                <MotionPressable key={kind} accessibilityState={{ selected: selectedTower === kind }} onPress={() => setSelectedTower(kind)} style={[styles.choice, selectedTower === kind && styles.choiceOn]}>
+                  <Image source={towerImage[kind]} style={styles.choiceImage} />
+                  <View style={styles.choiceText}>
+                    <Text numberOfLines={1} style={[styles.choiceName, selectedTower === kind && styles.dark]}>{t(`game.nest.${kind}`)}</Text>
+                    <View style={styles.price}><Image source={gameArt.munt} style={styles.coin} /><Text style={[styles.choiceName, selectedTower === kind && styles.dark]}>{towerCost[kind]}</Text></View>
+                  </View>
+                </MotionPressable>
               ))}
             </View>
+            <View style={styles.row}>
+              <Action busy={cooldown(sprayCooldownUntil)} icon={sprayImage} label={t("game.nest.spray")} onPress={useBugSpray} />
+              <Action busy={cooldown(stickyCooldownUntil)} icon={gameArt.web} label={t("game.nest.web")} onPress={useStickyWeb} />
+              <Upgrade coins={coins} cost={tapDamageCost} label={t("game.nest.power")} level={tapDamageLevel} onPress={() => upgradeTap("damage")} />
+              <Upgrade coins={coins} cost={tapSpeedCost} label={t("game.nest.speed")} level={tapSpeedLevel} onPress={() => upgradeTap("speed")} />
+            </View>
           </View>
-          {manualCombo > 1 && <Text style={styles.comboNotice}>Manual combo x{manualCombo}</Text>}
-        </View>
+        </Shake>
       )}
-      {state === "result" && result && <Result ranked={ranked} result={result} onBack={onBack} onRetry={start} />}
-    </View>
+      {state === "result" && result && (
+        <GameResult
+          facts={[{ icon: gameArt.nest, text: t("game.nest.wave", { wave: result.combo }) }, { icon: gameArt.munt, text: t("game.nest.stopped", { count: result.pickups }) }]}
+          onBack={onBack}
+          onRetry={start}
+          ranked={ranked}
+          result={result}
+        />
+      )}
+    </GameFrame>
   );
 }
 
-function Ready({ onStart }: { onStart: () => void }) {
+function Action({ busy, icon, label, onPress }: { busy: number; icon: ImageSourcePropType; label: string; onPress: () => void }) {
   return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Active Nest Defense</Text>
-      <Text style={styles.body}>Build counters: Rapid clears Fast/Swarm, Heavy breaks Armor/Bosses, Slow controls leaks. Boss waves start at wave 6 and hit the nest harder later.</Text>
-      <Pressable style={styles.primaryButton} onPress={onStart}><Text style={styles.primaryText}>Start</Text></Pressable>
-    </View>
+    <MotionPressable accessibilityLabel={label} disabled={busy > 0} onPress={onPress} style={[styles.action, busy > 0 && styles.actionBusy]}>
+      <Image resizeMode="contain" source={icon} style={styles.actionIcon} />
+      <Text numberOfLines={1} style={styles.actionText}>{busy > 0 ? `${busy}s` : label}</Text>
+    </MotionPressable>
   );
 }
 
-function Result({ onBack, onRetry, ranked, result }: { onBack: () => void; onRetry: () => void; ranked: boolean; result: ArcadeRunResult }) {
+function Upgrade({ coins, cost, label, level, onPress }: { coins: number; cost: number | null; label: string; level: number; onPress: () => void }) {
+  const off = !cost || coins < cost;
   return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Nest Defense result</Text>
-      <Text style={styles.score}>{result.score}</Text>
-      <Text style={styles.body}>Best score: {result.localHighScore}</Text>
-      <Text style={styles.body}>Kills: {result.pickups} | Leaks: {result.hits} | Wave: {result.combo}</Text>
-      {!ranked && <Pressable style={styles.primaryButton} onPress={onRetry}><Text style={styles.primaryText}>Retry</Text></Pressable>}
-      <Pressable style={ranked ? styles.primaryButton : styles.secondaryButton} onPress={onBack}><Text style={ranked ? styles.primaryText : styles.secondaryText}>Back to Arena</Text></Pressable>
-    </View>
+    <MotionPressable accessibilityLabel={`${label} ${level}`} disabled={off} onPress={onPress} style={[styles.action, off && styles.actionBusy]}>
+      <View style={styles.pips}>{Array.from({ length: maxTapUpgradeLevel }, (_, index) => <View key={index} style={[styles.pip, index < level && styles.pipOn]} />)}</View>
+      <Text numberOfLines={1} style={styles.actionText}>{label}</Text>
+      {cost ? <View style={styles.price}><Image source={gameArt.munt} style={styles.coin} /><Text style={styles.actionText}>{cost}</Text></View> : <Text style={styles.actionText}>MAX</Text>}
+    </MotionPressable>
   );
 }
 
-function AbilityButton({ disabled, label }: { disabled: boolean; label: string }) {
-  return <View style={[styles.abilityButton, disabled && styles.abilityDisabled]}><Text style={styles.abilityText}>{label}</Text></View>;
-}
-
-function LifePips({ current, max }: { current: number; max: number }) {
-  const visibleMax = Math.min(max, 18);
+function TowerSlot({ coins, left, onPress, scale, selectedTower, top, tower }: { coins: number; left: number; onPress: () => void; scale: number; selectedTower: TowerKind; top: number; tower: Tower }) {
+  const cost = tower.kind ? tower.level >= 4 ? null : towerUpgradeCost(tower.kind, tower.level) : towerCost[selectedTower];
+  const affordable = cost !== null && coins >= cost;
+  const bounce = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!tower.level) return;
+    bounce.setValue(0.55);
+    Animated.spring(bounce, { friction: 4, isInteraction: false, tension: 150, toValue: 1, useNativeDriver: true }).start();
+  }, [bounce, tower.level]);
   return (
-    <View style={styles.lifePips}>
-      {Array.from({ length: visibleMax }).map((_, index) => (
-        <View key={index} style={[styles.lifePip, index >= current && styles.lifePipEmpty]} />
-      ))}
-    </View>
-  );
-}
-
-function TowerSlot({ onPress, scale, selectedTower, tower }: { onPress: () => void; scale: number; selectedTower: TowerKind; tower: Tower }) {
-  const costLabel = tower.kind ? tower.level >= 4 ? "MAX" : `Up ${towerUpgradeCost(tower.kind, tower.level)}` : `Build ${towerCost[selectedTower]}`;
-
-  return (
-    <Pressable style={[styles.towerSlot, tower.kind && styles.towerSlotBuilt, { left: `${tower.x}%`, top: `${tower.y}%`, transform: [{ scale }] }]} onPress={onPress}>
-      {tower.kind ? (
-        <>
-          <Image accessibilityIgnoresInvertColors resizeMode="contain" source={towerImage[tower.kind]} style={styles.towerImage} />
-          <Text style={styles.towerRole}>{towerLabel(tower.kind)}</Text>
-          <View style={styles.levelPips}>{Array.from({ length: tower.level }).map((_, index) => <View key={index} style={styles.levelPip} />)}</View>
-          <Text style={styles.towerCostTag}>{costLabel}</Text>
-        </>
-      ) : <View style={styles.emptySlotMark}><View style={styles.emptySlotDot} /><Text style={styles.emptySlotCost}>{costLabel}</Text></View>}
+    <Pressable onPress={onPress} style={[styles.slot, { left: left - 40, top: top - 56 }]}>
+      {tower.kind
+        ? <Animated.Image source={towerImage[tower.kind]} style={{ height: 78, transform: [{ scale: bounce }, { scale: scale + (tower.level - 1) * 0.07 }], width: 78 }} />
+        : <View style={[styles.empty, affordable && styles.emptyReady]}><View style={styles.plusBar} /><View style={[styles.plusBar, styles.plusUp]} /></View>}
+      <View style={[styles.tag, affordable && styles.tagReady]}>
+        {tower.kind ? <View style={styles.pips}>{Array.from({ length: 4 }, (_, index) => <View key={index} style={[styles.pip, index < tower.level && styles.pipOn, affordable && index < tower.level && styles.pipDark]} />)}</View> : null}
+        <Text style={[styles.tagText, affordable && styles.dark]}>{cost ?? "MAX"}</Text>
+      </View>
     </Pressable>
   );
 }
 
-function EnemyView({ enemy, scale }: { enemy: Enemy; scale: number }) {
-  const pos = pointOnPath(enemy.progress);
-  const hpWidth = Math.max(8, Math.round((enemy.hp / enemy.maxHp) * 38));
-  const bugId = enemy.kind === "boss" ? bossBugArtId(enemy.id) : enemy.kind === "tank" || enemy.kind === "armored" ? "atlaskever" : enemy.kind === "fast" || enemy.kind === "swarm" ? "hoornaar" : enemy.kind === "healer" ? "lieveheersbeestje" : "houtmier";
-  const enemySize = enemy.kind === "boss" ? 66 : enemy.kind === "tank" || enemy.kind === "armored" ? 56 : enemy.kind === "swarm" ? 38 : 46;
+function ShotView({ color, from, to }: { color: string; from: { x: number; y: number }; to: { x: number; y: number } }) {
+  const value = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.timing(value, { duration: 170, easing: Easing.linear, isInteraction: false, toValue: 1, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [value]);
+  return <Animated.View pointerEvents="none" style={[styles.shot, { backgroundColor: color, opacity: value.interpolate({ inputRange: [0, 0.9, 1], outputRange: [1, 1, 0] }), shadowColor: color, transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [from.x, to.x] }) }, { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [from.y, to.y] }) }] }]} />;
+}
+
+const enemyBugs: Record<Exclude<EnemyKind, "boss">, { bugId: BugArtId; size: number }> = {
+  armored: { bugId: "atlaskever", size: 62 },
+  fast: { bugId: "hoornaar", size: 50 },
+  healer: { bugId: "lieveheersbeestje", size: 50 },
+  normal: { bugId: "houtmier", size: 50 },
+  swarm: { bugId: "mug", size: 38 },
+  tank: { bugId: "neushoornkever", size: 60 }
+};
+
+function EnemyView({ angle, enemy, scale, slowed }: { angle: number; enemy: Enemy; scale: number; slowed: boolean }) {
+  const boss = enemy.kind === "boss";
+  const { bugId, size } = enemy.kind === "boss" ? { bugId: bossBugArtId(enemy.id) as BugArtId, size: 80 } : enemyBugs[enemy.kind];
+  // Side-view drawings stay upright, top-view drawings turn with the path.
+  const side = bugId === "neushoornkever";
   return (
-    <View pointerEvents="none" style={[styles.enemy, enemy.kind === "boss" && styles.bossEnemy, { left: `${pos.x}%`, top: `${pos.y}%`, transform: [{ scale }] }]}>
-      <BugArtImage bugId={bugId} fallbackVariant={enemy.kind === "fast" || enemy.kind === "swarm" ? "dragonfly" : "beetle"} size={enemySize} />
-      <Text style={[styles.enemyType, enemy.kind === "boss" && styles.bossType]}>{enemy.kind.toUpperCase()}</Text>
-      <View style={styles.hpTrack}><View style={[styles.hpFill, { width: hpWidth }]} /></View>
+    <View style={[styles.enemy, { transform: [{ scale }] }]}>
+      <View style={[styles.hpTrack, boss && styles.hpBoss]}><View style={[styles.hpFill, { transform: [{ scaleX: Math.max(0.03, enemy.hp / enemy.maxHp) }] }, boss && styles.hpFillBoss]} /></View>
+      <View style={{ transform: side ? [{ scaleX: angle === 180 ? 1 : -1 }] : [{ rotate: `${angle + 90}deg` }] }}><BugArtImage bugId={bugId} fallbackVariant="beetle" size={size} /></View>
+      {slowed && <Image source={gameArt.web} style={styles.stuck} />}
+      {enemy.kind === "healer" && <Image source={gameArt.hart} style={styles.badge} />}
+      {enemy.kind === "armored" && <Image source={gameArt.schild} style={styles.badge} />}
     </View>
   );
+}
+
+function pathAngle(progress: number): number {
+  const index = Math.min(path.length - 2, Math.floor(Math.max(0, Math.min(0.999, progress)) * (path.length - 1)));
+  const from = path[index];
+  const to = path[index + 1];
+  return to.x > from.x ? 0 : to.x < from.x ? 180 : 90;
 }
 
 function towerSpec(kind: TowerKind, level: number, enemyKind: EnemyKind, damageMultiplier = 1, fireRateMultiplier = 1) {
@@ -670,18 +702,6 @@ function killScore(kind: EnemyKind) {
   return kind === "boss" ? 155 : kind === "tank" ? 50 : kind === "armored" ? 56 : kind === "healer" ? 52 : kind === "fast" ? 34 : kind === "swarm" ? 18 : 25;
 }
 
-function towerLabel(kind: TowerKind) {
-  if (kind === "rapid") return "Rapid";
-  if (kind === "heavy") return "Heavy";
-  return "Slow";
-}
-
-function towerHint(kind: TowerKind) {
-  if (kind === "rapid") return "fast/swarm";
-  if (kind === "heavy") return "armor/boss";
-  return "control";
-}
-
 function pointOnPath(progress: number) {
   const safe = Math.max(0, Math.min(0.999, progress));
   const total = path.length - 1;
@@ -693,10 +713,6 @@ function pointOnPath(progress: number) {
   return { x: from.x + (to.x - from.x) * mix, y: from.y + (to.y - from.y) * mix };
 }
 
-function pathDots() {
-  return Array.from({ length: 42 }).map((_, index) => pointOnPath(index / 41));
-}
-
 function distance(ax: number, ay: number, bx: number, by: number) {
   return Math.hypot(ax - bx, ay - by);
 }
@@ -706,71 +722,49 @@ function clamp(value: number, min: number, max: number) {
 }
 
 const styles = StyleSheet.create({
-  abilityBar: { flexDirection: "row", gap: 7 },
-  abilityButton: { alignItems: "center", backgroundColor: "rgba(215,189,87,0.94)", borderColor: "rgba(249,251,247,0.8)", borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 38 },
-  abilityDisabled: { backgroundColor: "rgba(156,163,175,0.8)", opacity: 0.8 },
-  abilityText: { color: "#102018", fontSize: 11, fontWeight: "900" },
-  backgroundArt: { bottom: 0, left: 0, opacity: 0.92, position: "absolute", right: 0, top: 0 },
-  body: { color: "#dfe9df", fontSize: 15, fontWeight: "700", lineHeight: 22, textAlign: "center" },
-  bossEnemy: { height: 76, marginLeft: -38, marginTop: -38, width: 76 },
-  bossType: { backgroundColor: "#b83227", color: "#fff" },
-  closeButton: { alignItems: "center", backgroundColor: "#f9fbf7", borderRadius: 12, height: 52, justifyContent: "center", width: 52 },
-  closeText: { color: "#102018", fontSize: 28, fontWeight: "900" },
-  comboNotice: { backgroundColor: "rgba(16,32,24,0.86)", borderColor: "#d7bd57", borderRadius: 999, borderWidth: 1, bottom: 166, color: "#d7bd57", fontSize: 14, fontWeight: "900", left: 14, overflow: "hidden", paddingHorizontal: 10, paddingVertical: 4, position: "absolute", zIndex: 12 },
-  controlDeck: { backgroundColor: "rgba(7,29,18,0.98)", borderTopColor: "rgba(215,189,87,0.45)", borderTopWidth: 1, gap: 6, padding: 7, zIndex: 10 },
-  emptySlotCost: { bottom: -16, color: "#f9fbf7", fontSize: 8, fontWeight: "900", position: "absolute" },
-  emptySlotDot: { backgroundColor: "#d7bd57", borderRadius: 999, height: 14, width: 14 },
-  emptySlotMark: { alignItems: "center", borderColor: "rgba(215,189,87,0.75)", borderRadius: 999, borderWidth: 2, height: 28, justifyContent: "center", width: 28 },
-  enemy: { alignItems: "center", height: 58, justifyContent: "center", marginLeft: -29, marginTop: -29, position: "absolute", width: 58, zIndex: 5 },
-  enemyType: { backgroundColor: "rgba(16,32,24,0.82)", borderRadius: 999, color: "#d7bd57", fontSize: 7, fontWeight: "900", marginTop: -6, overflow: "hidden", paddingHorizontal: 4 },
+  above: { zIndex: 5 },
+  action: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.13)", borderColor: "rgba(255,255,255,0.22)", borderRadius: 18, borderWidth: 1, flex: 1, gap: 2, justifyContent: "center", minHeight: 62, padding: 5 },
+  actionBusy: { opacity: 0.5 },
+  actionIcon: { height: 28, width: 28 },
+  actionText: { color: "#ffffff", fontSize: 13, fontWeight: "900" },
+  badge: { bottom: 2, height: 24, position: "absolute", right: 6, width: 24 },
+  choice: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.13)", borderColor: "rgba(255,255,255,0.22)", borderRadius: 20, borderWidth: 1, flex: 1, flexDirection: "row", minHeight: 60, paddingRight: 6 },
+  choiceImage: { height: 54, width: 50 },
+  choiceName: { color: "#ffffff", fontSize: 13, fontWeight: "900" },
+  choiceOn: { backgroundColor: "#ffc93a", borderColor: "#fff1b0" },
+  choiceText: { flex: 1, minWidth: 0 },
+  coin: { height: 15, width: 15 },
+  combo: { alignSelf: "center", position: "absolute", top: 8, zIndex: 9 },
+  dark: { color: "#3b2300" },
+  deck: { backgroundColor: "#0b2c1f", gap: 7, padding: 9 },
+  empty: { alignItems: "center", backgroundColor: "rgba(10,42,30,0.55)", borderColor: "rgba(255,255,255,0.65)", borderRadius: 22, borderStyle: "dashed", borderWidth: 2, height: 44, justifyContent: "center", marginBottom: 6, marginTop: 28, width: 44 },
+  emptyReady: { backgroundColor: "rgba(255,201,58,0.55)", borderColor: "#fff1b0" },
+  enemy: { alignItems: "center", height: 96, justifyContent: "center", width: 80 },
   field: { flex: 1, minHeight: 0, overflow: "hidden" },
-  fieldShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(7,29,18,0.2)" },
-  game: { flex: 1, minHeight: 0, position: "relative" },
-  header: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 12 },
-  healthBarFill: { backgroundColor: "#22c55e", borderRadius: 999, height: "100%" },
-  healthBarLabel: { color: "#d7bd57", fontSize: 10, fontWeight: "900", marginBottom: 3 },
-  healthBarTrack: { backgroundColor: "rgba(239,68,68,0.42)", borderColor: "rgba(249,251,247,0.65)", borderRadius: 999, borderWidth: 1, height: 11, overflow: "hidden" },
-  healthBarWrap: { backgroundColor: "rgba(7,29,18,0.86)", borderBottomColor: "rgba(215,189,87,0.38)", borderBottomWidth: 1, paddingHorizontal: 12, paddingVertical: 5 },
-  hpFill: { backgroundColor: "#84cc16", borderRadius: 999, height: 5 },
-  hpTrack: { backgroundColor: "rgba(239,68,68,0.55)", borderRadius: 999, height: 5, marginTop: -2, width: 38 },
-  hud: { backgroundColor: "rgba(7,29,18,0.9)", borderBottomColor: "rgba(215,189,87,0.55)", borderBottomWidth: 1, flexDirection: "row", justifyContent: "space-between", minHeight: 34, paddingBottom: 7, paddingHorizontal: 10 },
-  hudText: { color: "#d7bd57", fontSize: 13, fontWeight: "900" },
-  levelPip: { backgroundColor: "#d7bd57", borderColor: "#102018", borderRadius: 999, borderWidth: 1, height: 7, width: 7 },
-  levelPips: { bottom: -4, flexDirection: "row", gap: 2, position: "absolute" },
-  lifePip: { backgroundColor: "#22c55e", borderColor: "#f9fbf7", borderRadius: 999, borderWidth: 1, height: 7, width: 11 },
-  lifePipEmpty: { backgroundColor: "rgba(239,68,68,0.45)", borderColor: "rgba(249,251,247,0.45)" },
-  lifePips: { flexDirection: "row", flexWrap: "wrap", gap: 2, justifyContent: "center", position: "absolute", top: -8, width: 112, zIndex: 9 },
-  manualImpact: { alignItems: "center", backgroundColor: "rgba(215,189,87,0.28)", borderColor: "#f9fbf7", borderRadius: 999, borderWidth: 2, height: 42, justifyContent: "center", marginLeft: -21, marginTop: -21, position: "absolute", width: 42, zIndex: 8 },
-  manualImpactText: { color: "#fff", fontSize: 9, fontWeight: "900" },
-  meta: { color: "#a9b8ae", fontSize: 13, fontWeight: "800" },
-  nest: { alignItems: "center", height: 76, justifyContent: "center", position: "absolute", right: -18, top: "77%", width: 102, zIndex: 4 },
-  nestImage: { height: 86, width: 112 },
-  panel: { alignItems: "center", backgroundColor: "rgba(16,32,24,0.94)", borderColor: "#d7bd57", borderRadius: 10, borderWidth: 1, gap: 14, margin: 16, padding: 18 },
-  panelTitle: { color: "#f9fbf7", fontSize: 26, fontWeight: "900", textAlign: "center" },
-  pathDot: { backgroundColor: "rgba(215,189,87,0.78)", borderRadius: 999, height: 9, marginLeft: -4, marginTop: -4, position: "absolute", width: 9, zIndex: 2 },
-  primaryButton: { alignItems: "center", backgroundColor: "#168251", borderRadius: 8, justifyContent: "center", minHeight: 52, paddingHorizontal: 20, width: "100%" },
-  primaryText: { color: "#fff", fontSize: 18, fontWeight: "900" },
-  score: { color: "#d7bd57", fontSize: 56, fontWeight: "900" },
-  secondaryButton: { alignItems: "center", borderColor: "#d7e1d9", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 48, paddingHorizontal: 20, width: "100%" },
-  secondaryText: { color: "#f9fbf7", fontSize: 16, fontWeight: "900" },
-  shell: { backgroundColor: "#071d12", flex: 1 },
-  slowZone: { backgroundColor: "rgba(56,189,248,0.18)", borderColor: "#38bdf8", borderRadius: 999, borderWidth: 3, height: 92, marginLeft: -46, marginTop: -46, position: "absolute", width: 92, zIndex: 3 },
-  squadOverlay: { position: "absolute", right: 6, top: 6, zIndex: 9 },
-  title: { color: "#f9fbf7", fontSize: 28, fontWeight: "900" },
-  tapUpgradeBar: { flexDirection: "row", gap: 7 },
-  tapUpgradeButton: { alignItems: "center", backgroundColor: "rgba(16,32,24,0.92)", borderColor: "#d7bd57", borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 42 },
-  tapUpgradeCost: { color: "#d7bd57", fontSize: 10, fontWeight: "900" },
-  tapUpgradeDisabled: { opacity: 0.52 },
-  tapUpgradeTitle: { color: "#f9fbf7", fontSize: 11, fontWeight: "900" },
-  towerBar: { flexDirection: "row", gap: 7 },
-  towerButton: { alignItems: "center", backgroundColor: "rgba(249,251,247,0.9)", borderColor: "rgba(215,189,87,0.55)", borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 48 },
-  towerButtonActive: { backgroundColor: "#d7bd57", borderColor: "#f9fbf7" },
-  towerButtonImage: { height: 28, width: 38 },
-  towerButtonMeta: { color: "#425047", fontSize: 9, fontWeight: "900" },
-  towerButtonTitle: { color: "#102018", fontSize: 12, fontWeight: "900" },
-  towerCostTag: { backgroundColor: "#102018", borderColor: "#d7bd57", borderRadius: 999, borderWidth: 1, bottom: -18, color: "#d7bd57", fontSize: 8, fontWeight: "900", overflow: "hidden", paddingHorizontal: 5, position: "absolute" },
-  towerImage: { height: 42, width: 42 },
-  towerRole: { color: "#102018", fontSize: 8, fontWeight: "900", marginTop: -5 },
-  towerSlot: { alignItems: "center", backgroundColor: "rgba(16,32,24,0.74)", borderColor: "rgba(215,189,87,0.82)", borderRadius: 12, borderWidth: 2, height: 60, justifyContent: "center", marginLeft: -30, marginTop: -30, position: "absolute", width: 60, zIndex: 4 },
-  towerSlotBuilt: { backgroundColor: "rgba(249,251,247,0.86)" }
+  fieldImage: { ...StyleSheet.absoluteFillObject, height: "100%", width: "100%" },
+  game: { flex: 1 },
+  heroNest: { height: 170, width: 170 },
+  hpBoss: { height: 9, width: 62 },
+  hpFill: { backgroundColor: "#5be36f", borderRadius: 4, height: "100%", transformOrigin: "left center", width: "100%" },
+  hpFillBoss: { backgroundColor: "#ff6a55" },
+  hpTrack: { backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 5, height: 7, overflow: "hidden", padding: 1, width: 42 },
+  hud: { flexDirection: "row", gap: 6, justifyContent: "space-between", padding: 9 },
+  nest: { position: "absolute", zIndex: 4 },
+  nestImage: { height: 104, width: 104 },
+  pip: { backgroundColor: "rgba(255,255,255,0.3)", borderRadius: 4, height: 7, width: 7 },
+  pipDark: { backgroundColor: "#3b2300" },
+  pipOn: { backgroundColor: "#ffd95e" },
+  pips: { flexDirection: "row", gap: 3 },
+  plusBar: { backgroundColor: "#ffffff", borderRadius: 2, height: 4, width: 18 },
+  plusUp: { marginTop: -4, transform: [{ rotate: "90deg" }] },
+  price: { alignItems: "center", flexDirection: "row", gap: 3 },
+  row: { flexDirection: "row", gap: 7 },
+  shot: { borderRadius: 7, height: 13, left: -6, position: "absolute", shadowOffset: { height: 0, width: 0 }, shadowOpacity: 1, shadowRadius: 8, top: -6, width: 13, zIndex: 8 },
+  slot: { alignItems: "center", position: "absolute", width: 80, zIndex: 3 },
+  squad: { left: 6, position: "absolute", top: 6 },
+  stuck: { height: 54, opacity: 0.85, position: "absolute", top: 26, width: 54 },
+  tag: { alignItems: "center", backgroundColor: "rgba(10,42,30,0.86)", borderRadius: 12, flexDirection: "row", gap: 5, marginTop: -8, paddingHorizontal: 8, paddingVertical: 2 },
+  tagReady: { backgroundColor: "#ffc93a" },
+  tagText: { color: "#ffffff", fontSize: 13, fontWeight: "900" },
+  zone: { height: 124, opacity: 0.8, position: "absolute", width: 124 }
 });

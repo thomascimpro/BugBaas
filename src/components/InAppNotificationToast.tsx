@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable, SlideToast } from "./motion";
 import { useI18n } from "../services/i18n";
 import { AppNotification } from "../types";
@@ -41,9 +42,9 @@ const styles = StyleSheet.create({
   },
   card: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -70,14 +71,14 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     height: 32,
     justifyContent: "center",
     width: 32
   },
   closeText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   }

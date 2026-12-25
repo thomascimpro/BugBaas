@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Modal, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable, PopIn } from "./motion";
 import type { RouteName } from "../../App";
 import { useI18n } from "../services/i18n";
@@ -21,16 +22,8 @@ type Props = {
 
 const steps: Step[] = [
   { route: "home", titleKey: "tour.home", bodyKey: "tour.homeBody", target: "tab" },
-  { route: "home", titleKey: "tour.profile", bodyKey: "tour.profileBody", target: "tab" },
-  { route: "home", titleKey: "tour.movement", bodyKey: "tour.movementBody", target: "tab" },
-  { route: "realBugScan", titleKey: "tour.bugs", bodyKey: "tour.bugsBody", target: "tab" },
-  { route: "duel", titleKey: "tour.arena", bodyKey: "tour.arenaBody", target: "tab" },
   { route: "bugdex", titleKey: "tour.bugdex", bodyKey: "tour.bugdexBody", target: "tab" },
-  { route: "bugdex", titleKey: "tour.bugdexRewards", bodyKey: "tour.bugdexRewardsBody", target: "tab" },
-  { route: "bugdex", titleKey: "tour.trade", bodyKey: "tour.tradeBody", target: "tab" },
-  { route: "bugdex", titleKey: "tour.upgrade", bodyKey: "tour.upgradeBody", target: "tab" },
-  { route: "leaderboard", titleKey: "tour.rank", bodyKey: "tour.rankBody", target: "tab" },
-  { route: "settings", titleKey: "tour.settings", bodyKey: "tour.settingsBody", target: "settings" }
+  { route: "duel", titleKey: "tour.arena", bodyKey: "tour.arenaBody", target: "tab" }
 ];
 
 const tabRoutes: Array<Extract<RouteName, "home" | "realBugScan" | "duel" | "bugdex" | "leaderboard">> = ["home", "realBugScan", "duel", "bugdex", "leaderboard"];
@@ -98,22 +91,22 @@ export function HelpTourOverlay({ visible, onFinish, onNavigate }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(16,32,24,0.62)"
+    backgroundColor: "rgba(20,51,42,0.62)"
   },
   highlight: {
-    borderColor: "#d7bd57",
-    borderRadius: 10,
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 3,
     position: "absolute",
-    shadowColor: "#d7bd57",
+    shadowColor: "#f5c542",
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.55,
     shadowRadius: 12
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     left: 18,
     padding: 16,
@@ -127,18 +120,18 @@ const styles = StyleSheet.create({
     top: 76
   },
   counter: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 4
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900"
   },
   body: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800",
     lineHeight: 20,
@@ -152,21 +145,21 @@ const styles = StyleSheet.create({
   },
   skipButton: {
     alignItems: "center",
-    borderColor: "#c8d5ce",
-    borderRadius: 8,
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     minHeight: 44,
     paddingHorizontal: 14
   },
   skipText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontWeight: "900"
   },
   nextButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     justifyContent: "center",
     minHeight: 44,
     paddingHorizontal: 18

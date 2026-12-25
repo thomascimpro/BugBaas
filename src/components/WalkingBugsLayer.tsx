@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
     justifyContent: "center"
   },
   damageRing: {
-    borderColor: "#b83227",
+    borderColor: "#c73e30",
     borderRadius: 999,
     borderWidth: 2,
     opacity: 0.65,
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "-12deg" }]
   },
   splatTop: {
-    borderRadius: 10,
+    borderRadius: 18,
     height: 20,
     opacity: 0.72,
     top: 5,
@@ -266,7 +266,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "22deg" }]
   },
   splatRight: {
-    borderRadius: 12,
+    borderRadius: 18,
     height: 18,
     opacity: 0.72,
     right: 7,
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "-18deg" }]
   },
   splatBottom: {
-    borderRadius: 10,
+    borderRadius: 18,
     bottom: 6,
     height: 16,
     opacity: 0.66,
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "12deg" }]
   },
   splatLeft: {
-    borderRadius: 10,
+    borderRadius: 18,
     height: 18,
     left: 7,
     opacity: 0.7,

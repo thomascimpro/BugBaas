@@ -1,15 +1,17 @@
 import Constants from "expo-constants";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Platform, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, Image, Platform, SafeAreaView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BusyDots } from "../components/loading";
 import { MotionPressable as Pressable } from "../components/motion";
-import { AppBackground } from "../components/AppBackground";
 import { BugArtImage } from "../components/BugArtImage";
 import { WalkingBugsLayer } from "../components/WalkingBugsLayer";
 import { shouldUseNativeGoogleSignIn } from "../services/googleSignInPlatformPolicy";
+import { useFeelPreferences } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { sharedStyles } from "./sharedStyles";
 
-const splashBadge = require("../../assets/generated/bugbaas-splash-badge-hd.png");
+const jar = require("../../assets/garden/jar.png");
 
 function googleSignInModule() {
   if (!shouldUseNativeGoogleSignIn(Platform.OS, Constants.appOwnership)) return null;
@@ -38,6 +40,9 @@ export function LoginScreen({ error, loading, onGoogleSubmit, onSubmit }: Props)
   const [googleError, setGoogleError] = useState("");
   const handledGoogleTokenRef = useRef("");
   const badgePulse = useRef(new Animated.Value(0)).current;
+  const { reducedMotion } = useFeelPreferences();
+  // With the e-mail fields open a small phone has no room for the jar.
+  const { height } = useWindowDimensions();
   const googleClientId = String(Constants.expoConfig?.extra?.googleClientId || "");
 
   useEffect(() => {
@@ -50,6 +55,7 @@ export function LoginScreen({ error, loading, onGoogleSubmit, onSubmit }: Props)
   }, [googleClientId]);
 
   useEffect(() => {
+    if (reducedMotion) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(badgePulse, {
@@ -66,7 +72,7 @@ export function LoginScreen({ error, loading, onGoogleSubmit, onSubmit }: Props)
     );
     animation.start();
     return () => animation.stop();
-  }, [badgePulse]);
+  }, [badgePulse, reducedMotion]);
 
   async function submit(nextCreateAccount = createAccount) {
     setBusy(true);
@@ -130,24 +136,24 @@ export function LoginScreen({ error, loading, onGoogleSubmit, onSubmit }: Props)
   }
 
   const isBusy = busy || googleBusy || loading;
-  const badgeScale = badgePulse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.98, 1.03]
-  });
 
   return (
     <SafeAreaView style={styles.screen}>
-      <AppBackground />
       <WalkingBugsLayer />
+      <View style={styles.brand}>
+        {!(emailVisible && height < 820) && (
+        <Animated.View accessibilityLabel="BugBaas logo" style={[styles.jarWrap, { transform: [{ translateY: badgePulse.interpolate({ inputRange: [0, 1], outputRange: [5, -9] }) }, { rotate: badgePulse.interpolate({ inputRange: [0, 1], outputRange: ["-2deg", "2deg"] }) }] }]}>
+          <BugArtImage bugId="lieveheersbeestje" size={92} style={styles.jarBug} />
+          <Image source={jar} resizeMode="contain" style={styles.jar} />
+        </Animated.View>
+        )}
+        <Text style={styles.brandName}>BugBaas</Text>
+        <Text style={styles.brandLine}>{t("login.tagline")}</Text>
+      </View>
       <View style={styles.card}>
-        <Animated.Image accessibilityLabel="BugBaas logo" resizeMode="contain" source={splashBadge} style={[styles.badge, { transform: [{ scale: badgeScale }] }]} />
-        <View style={styles.brandRow}>
-          <Text style={sharedStyles.title}>BugBaas</Text>
-          <BugArtImage bugId="neushoornkever" size={62} />
-        </View>
         <Pressable style={styles.googlePrimaryButton} disabled={isBusy || !googleClientId} onPress={submitGoogle}>
           {googleBusy ? (
-            <ActivityIndicator color="#17211c" />
+            <BusyDots color="#17211c" />
           ) : (
             <View style={styles.googleContent}>
               <GoogleLogo />
@@ -163,7 +169,7 @@ export function LoginScreen({ error, loading, onGoogleSubmit, onSubmit }: Props)
             <TextInput autoCapitalize="none" keyboardType="email-address" placeholder={t("login.email")} style={sharedStyles.input} value={email} onChangeText={setEmail} />
             <TextInput placeholder={t("login.password")} secureTextEntry style={sharedStyles.input} value={password} onChangeText={setPassword} />
             <Pressable style={sharedStyles.button} disabled={isBusy} onPress={() => submit(false)}>
-              {busy || loading ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("login.emailButton")}</Text>}
+              {busy || loading ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("login.emailButton")}</Text>}
             </Pressable>
             <Pressable
               style={createAccount ? sharedStyles.button : sharedStyles.secondaryButton}
@@ -204,43 +210,65 @@ function GoogleLogo() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    justifyContent: "center",
-    padding: 22,
-    backgroundColor: "#eef4ed"
+    justifyContent: "space-between",
+    padding: 18,
+    paddingBottom: 30,
+    paddingTop: 60
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 28,
     borderWidth: 1,
-    elevation: 3,
     padding: 16,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
     zIndex: 1
   },
-  badge: {
-    alignSelf: "center",
-    height: 142,
-    marginBottom: 8,
-    width: 142
-  },
-  brandRow: {
+  brand: {
     alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-    justifyContent: "space-between"
+    flex: 1,
+    justifyContent: "center"
+  },
+  brandLine: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "800",
+    textAlign: "center",
+    textShadowColor: "rgba(3,26,16,0.9)",
+    textShadowRadius: 8
+  },
+  brandName: {
+    color: "#ffffff",
+    fontSize: 54,
+    fontWeight: "900",
+    lineHeight: 60,
+    textShadowColor: "rgba(3,26,16,0.8)",
+    textShadowOffset: { height: 4, width: 0 },
+    textShadowRadius: 10
+  },
+  jar: {
+    height: "100%",
+    position: "absolute",
+    width: "100%"
+  },
+  jarBug: {
+    marginTop: 26
+  },
+  jarWrap: {
+    alignItems: "center",
+    height: 190,
+    justifyContent: "center",
+    width: 170
   },
   googlePrimaryButton: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 10,
-    padding: 15
+    backgroundColor: "#ffc93a",
+    borderRadius: 22,
+    borderBottomWidth: 4,
+    padding: 16
   },
   emailToggle: {
     alignItems: "center",
@@ -249,7 +277,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10
   },
   emailToggleText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontWeight: "900"
   },
   googleContent: {
@@ -261,21 +289,19 @@ const styles = StyleSheet.create({
   googleLogo: {
     alignItems: "center",
     backgroundColor: "#ffffff",
-    borderColor: "#dadce0",
-    borderRadius: 10,
-    borderWidth: 1,
-    height: 24,
+    borderRadius: 18,
+    height: 26,
     justifyContent: "center",
-    width: 24
+    width: 26
   },
   googleLogoLetter: {
-    color: "#4285f4",
+    color: "#2a62d6",
     fontSize: 16,
     fontWeight: "900",
     letterSpacing: 0
   },
   googlePrimaryText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontWeight: "900"
   },
   switchButton: {
@@ -283,7 +309,7 @@ const styles = StyleSheet.create({
     marginTop: 12
   },
   switchText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontWeight: "900"
   }
 });

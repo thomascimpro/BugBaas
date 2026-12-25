@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "../AppText";
 import { activeBugSquadBonusList, bugSquadAttackKindForCategory } from "../../services/bugSquadService";
 import { BugDexRarity, bugDexEntries } from "../../services/pointsService";
 import { User } from "../../types";
@@ -70,7 +71,7 @@ const styles = StyleSheet.create({
     gap: 6
   },
   kind: {
-    color: "#d7bd57",
+    color: "#f5c542",
     fontSize: 10,
     fontWeight: "900",
     textTransform: "uppercase"
@@ -95,7 +96,7 @@ const styles = StyleSheet.create({
     maxWidth: 62
   },
   wrap: {
-    backgroundColor: "rgba(16,32,24,0.78)",
+    backgroundColor: "rgba(20,51,42,0.78)",
     borderColor: "rgba(215,189,87,0.42)",
     borderRadius: 10,
     borderWidth: 1,
@@ -105,7 +106,7 @@ const styles = StyleSheet.create({
     padding: 8
   },
   wrapCompact: {
-    backgroundColor: "rgba(16,32,24,0.58)",
+    backgroundColor: "rgba(20,51,42,0.58)",
     gap: 4,
     marginHorizontal: 0,
     marginTop: 0,

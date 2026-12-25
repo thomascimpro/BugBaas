@@ -1,6 +1,7 @@
 import React from "react";
-import { ImageBackground, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { Image, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
 import { BugDexRarity } from "../services/pointsService";
+import { Text } from "./AppText";
 import { BugArtImage } from "./BugArtImage";
 import { MythicRarityFrame } from "./MythicRarityFrame";
 
@@ -12,7 +13,7 @@ type Props = {
   unlocked?: boolean;
 };
 
-const jarImage = require("../../assets/generated/bug-squad-empty-jar-hd.png");
+const jarImage = require("../../assets/garden/jar.png");
 
 const rarityColors: Record<BugDexRarity, string> = {
   Gewoon: "#2f9e44",
@@ -24,79 +25,25 @@ const rarityColors: Record<BugDexRarity, string> = {
 
 export function BugJarArt({ bugId, rarity = "Gewoon", size = 88, style, unlocked = true }: Props) {
   const color = rarityColors[rarity];
-  const bugSize = Math.round(size * 0.46);
-
+  const filled = unlocked && Boolean(bugId);
   return (
     <View style={[styles.wrap, { height: size, width: size }, style]}>
-      <ImageBackground imageStyle={styles.jarImage} resizeMode="cover" source={jarImage} style={styles.jar}>
-        <View style={[styles.tint, { backgroundColor: `${color}30`, borderColor: color }]} />
-        <View style={[styles.lid, { backgroundColor: color }]} />
-        <View style={styles.shine} />
-        {unlocked && bugId ? (
-          <>
-            {rarity === "Mythisch" && <MythicRarityFrame size={Math.round(size * 0.9)} style={styles.mythicFrame} />}
-            <BugArtImage bugId={bugId} size={bugSize} style={[styles.bug, { bottom: Math.round(size * 0.24) }]} />
-          </>
-        ) : (
-          <Text style={styles.locked}>?</Text>
-        )}
-      </ImageBackground>
+      {filled && <View style={[styles.glow, { backgroundColor: `${color}66`, borderRadius: size, height: size * 0.62, top: size * 0.32, width: size * 0.62 }]} />}
+      {filled && rarity === "Mythisch" && <MythicRarityFrame size={Math.round(size * 0.8)} style={styles.mythicFrame} />}
+      {filled && bugId
+        ? <BugArtImage bugId={bugId} size={Math.round(size * 0.52)} style={{ marginTop: size * 0.18 }} />
+        : <Text style={[styles.empty, { fontSize: Math.max(12, size * 0.34), marginTop: size * 0.18 }]}>+</Text>}
+      <Image fadeDuration={0} resizeMode="contain" source={jarImage} style={styles.jar} />
+      {filled && <View style={[styles.rarity, { backgroundColor: color }]} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    borderRadius: 8,
-    overflow: "hidden"
-  },
-  jar: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "center"
-  },
-  jarImage: {
-    opacity: 0.72
-  },
-  tint: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 8,
-    borderWidth: 2
-  },
-  lid: {
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
-    height: 8,
-    left: 14,
-    opacity: 0.92,
-    position: "absolute",
-    right: 14,
-    top: 8
-  },
-  shine: {
-    backgroundColor: "rgba(255,255,255,0.5)",
-    borderRadius: 999,
-    height: "48%",
-    left: "20%",
-    position: "absolute",
-    top: "22%",
-    transform: [{ rotate: "12deg" }],
-    width: 7
-  },
-  mythicFrame: {
-    position: "absolute",
-    zIndex: 2
-  },
-  bug: {
-    position: "absolute",
-    zIndex: 3
-  },
-  locked: {
-    color: "#ffffff",
-    fontSize: 28,
-    fontWeight: "900",
-    textShadowColor: "rgba(0,0,0,0.45)",
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 5
-  }
+  empty: { color: "#d7efe0", fontWeight: "900" },
+  glow: { position: "absolute" },
+  jar: { ...StyleSheet.absoluteFillObject, height: "100%", width: "100%" },
+  mythicFrame: { position: "absolute", top: "12%" },
+  rarity: { borderColor: "#ffffff", borderRadius: 4, borderWidth: 1, bottom: 1, height: 7, position: "absolute", width: "34%" },
+  wrap: { alignItems: "center", justifyContent: "center" }
 });

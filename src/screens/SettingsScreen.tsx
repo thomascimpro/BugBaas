@@ -1,5 +1,7 @@
 import React from "react";
-import { Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BusyText } from "../components/loading";
 import { MotionPressable as Pressable, SlideSwitch } from "../components/motion";
 import { fitnessSyncerCallbackUrl, fitnessSyncerSetupKeys, fitnessSyncerSetupUrl } from "../services/fitnessSyncerLinks";
 import { MovementSyncSource } from "../services/movementSyncSource";
@@ -186,7 +188,7 @@ export function SettingsScreen({ settings, onBack, onChange, onHealthPermissionO
         <Text style={styles.helpButtonText}>{t("settings.help")}</Text>
       </Pressable>
       <Pressable disabled={healthPermissionOpening} style={[styles.healthButton, healthPermissionOpening && styles.healthButtonDisabled]} onPress={openHealthPermissions}>
-        <Text style={styles.healthButtonText}>{healthPermissionOpening ? "..." : t("health.reopen")}</Text>
+        <BusyText busy={Boolean(healthPermissionOpening)} style={styles.healthButtonText}>{t("health.reopen")}</BusyText>
         <Text style={styles.healthButtonBody}>{t("settings.healthBody")}</Text>
       </Pressable>
       <View style={styles.fitnessCard}>
@@ -197,7 +199,7 @@ export function SettingsScreen({ settings, onBack, onChange, onHealthPermissionO
           <>
             <Text style={styles.fitnessStatus}>{fitnessStatus.lastSyncAt ? t("settings.fitnessLastSync", { time: new Date(fitnessStatus.lastSyncAt).toLocaleString() }) : t("settings.fitnessConnected")}</Text>
             <Pressable disabled={fitnessBusy} style={[styles.fitnessPrimary, fitnessBusy && styles.healthButtonDisabled]} onPress={() => void syncFitnessSyncer()}>
-              <Text style={styles.fitnessPrimaryText}>{fitnessBusy ? "..." : t("settings.fitnessSync")}</Text>
+              <BusyText busy={Boolean(fitnessBusy)} style={styles.fitnessPrimaryText}>{t("settings.fitnessSync")}</BusyText>
             </Pressable>
             <Pressable disabled={fitnessBusy} style={styles.fitnessSecondary} onPress={() => void disconnectFitness()}>
               <Text style={styles.fitnessSecondaryText}>{t("settings.fitnessDisconnect")}</Text>
@@ -246,7 +248,7 @@ export function SettingsScreen({ settings, onBack, onChange, onHealthPermissionO
             />
             <Text style={styles.fitnessPrivacy}>{fitnessStatus?.credentialsConfigured ? t("settings.fitnessCredentialsSaved") : t("settings.fitnessCredentialsPrivacy")}</Text>
             <Pressable disabled={!fitnessConnectEnabled} style={[styles.fitnessPrimary, !fitnessConnectEnabled && styles.healthButtonDisabled]} onPress={() => void connectFitnessSyncer()}>
-              <Text style={styles.fitnessPrimaryText}>{fitnessBusy ? "..." : t("settings.fitnessConnect")}</Text>
+              <BusyText busy={Boolean(fitnessBusy)} style={styles.fitnessPrimaryText}>{t("settings.fitnessConnect")}</BusyText>
             </Pressable>
             {fitnessStatus?.credentialsConfigured && (
               <Pressable disabled={fitnessBusy} style={styles.fitnessSecondary} onPress={() => void clearFitnessSyncerConfiguration()}>
@@ -274,8 +276,8 @@ const styles = StyleSheet.create({
   },
   helpButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     justifyContent: "center",
     marginBottom: 10,
     minHeight: 50
@@ -286,9 +288,9 @@ const styles = StyleSheet.create({
   },
   healthButton: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "#128255",
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     marginBottom: 10,
@@ -296,7 +298,7 @@ const styles = StyleSheet.create({
     padding: 10
   },
   healthButtonBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "700",
     marginTop: 2,
@@ -306,37 +308,37 @@ const styles = StyleSheet.create({
     opacity: 0.6
   },
   healthButtonText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontWeight: "900"
   },
-  fitnessAccountButton: { alignItems: "center", borderColor: "#15724f", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 42, padding: 9 },
-  fitnessAccountButtonText: { color: "#15724f", fontSize: 12, fontWeight: "900" },
-  fitnessBody: { color: "#53645d", fontSize: 12, fontWeight: "700", lineHeight: 17 },
-  fitnessCallbackLabel: { color: "#31473e", fontSize: 11, fontWeight: "900" },
-  fitnessCallbackUrl: { backgroundColor: "#edf6f1", borderRadius: 8, color: "#31473e", fontSize: 10, lineHeight: 15, padding: 8 },
-  fitnessCard: { backgroundColor: "#fdfefb", borderColor: "#15724f", borderRadius: 8, borderWidth: 1, gap: 8, marginBottom: 10, padding: 12 },
-  fitnessMessage: { color: "#15724f", fontSize: 12, fontWeight: "800" },
-  fitnessPrimary: { alignItems: "center", backgroundColor: "#15724f", borderRadius: 8, minHeight: 46, justifyContent: "center", padding: 10 },
+  fitnessAccountButton: { alignItems: "center", borderColor: "#128255", borderRadius: 18, borderWidth: 1, justifyContent: "center", minHeight: 42, padding: 9 },
+  fitnessAccountButtonText: { color: "#94fad1", fontSize: 12, fontWeight: "900" },
+  fitnessBody: { color: "#cfe6d6", fontSize: 12, fontWeight: "700", lineHeight: 17 },
+  fitnessCallbackLabel: { color: "#cfe6d6", fontSize: 11, fontWeight: "900" },
+  fitnessCallbackUrl: { backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 18, color: "#cfe6d6", fontSize: 10, lineHeight: 15, padding: 8 },
+  fitnessCard: { backgroundColor: "rgba(13,48,34,0.92)", borderColor: "#128255", borderRadius: 18, borderWidth: 1, gap: 8, marginBottom: 10, padding: 12 },
+  fitnessMessage: { color: "#94fad1", fontSize: 12, fontWeight: "800" },
+  fitnessPrimary: { alignItems: "center", backgroundColor: "#128255", borderRadius: 18, minHeight: 46, justifyContent: "center", padding: 10 },
   fitnessPrimaryText: { color: "#ffffff", fontWeight: "900" },
-  fitnessPrivacy: { color: "#64756d", fontSize: 11, fontWeight: "700" },
-  fitnessFreeNote: { color: "#53645d", fontSize: 11, fontWeight: "800", lineHeight: 16, marginTop: 2 },
-  fitnessInput: { backgroundColor: "#ffffff", borderColor: "#9bb8aa", borderRadius: 8, borderWidth: 1, color: "#102018", minHeight: 44, paddingHorizontal: 10 },
+  fitnessPrivacy: { color: "#cfe6d6", fontSize: 11, fontWeight: "700" },
+  fitnessFreeNote: { color: "#cfe6d6", fontSize: 11, fontWeight: "800", lineHeight: 16, marginTop: 2 },
+  fitnessInput: { backgroundColor: "rgba(13,48,34,0.92)", borderColor: "#9bb8aa", borderRadius: 18, borderWidth: 1, color: "#ffffff", minHeight: 44, paddingHorizontal: 10 },
   fitnessSecondary: { alignItems: "center", padding: 8 },
-  fitnessSetup: { backgroundColor: "#edf6f1", borderRadius: 8, gap: 7, padding: 10 },
-  fitnessSetupNumber: { alignItems: "center", backgroundColor: "#15724f", borderRadius: 8, height: 22, justifyContent: "center", width: 22 },
+  fitnessSetup: { backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 18, gap: 7, padding: 10 },
+  fitnessSetupNumber: { alignItems: "center", backgroundColor: "#128255", borderRadius: 18, height: 22, justifyContent: "center", width: 22 },
   fitnessSetupNumberText: { color: "#ffffff", fontSize: 11, fontWeight: "900" },
   fitnessSetupStep: { alignItems: "flex-start", flexDirection: "row", gap: 8 },
-  fitnessSetupText: { color: "#31473e", flex: 1, fontSize: 12, fontWeight: "700", lineHeight: 17 },
-  fitnessSetupTitle: { color: "#102018", fontSize: 13, fontWeight: "900" },
-  fitnessSecondaryText: { color: "#8f312a", fontSize: 12, fontWeight: "900" },
-  fitnessStatus: { color: "#15724f", fontSize: 12, fontWeight: "900" },
-  fitnessTitle: { color: "#102018", fontSize: 16, fontWeight: "900" },
-  fitnessWarning: { color: "#8f5a12", fontSize: 12, fontWeight: "800" },
+  fitnessSetupText: { color: "#cfe6d6", flex: 1, fontSize: 12, fontWeight: "700", lineHeight: 17 },
+  fitnessSetupTitle: { color: "#ffffff", fontSize: 13, fontWeight: "900" },
+  fitnessSecondaryText: { color: "#eea5a0", fontSize: 12, fontWeight: "900" },
+  fitnessStatus: { color: "#94fad1", fontSize: 12, fontWeight: "900" },
+  fitnessTitle: { color: "#ffffff", fontSize: 16, fontWeight: "900" },
+  fitnessWarning: { color: "#fbcf93", fontSize: 12, fontWeight: "800" },
   row: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -347,12 +349,12 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   rowTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900"
   },
   rowBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "700",
     marginTop: 2

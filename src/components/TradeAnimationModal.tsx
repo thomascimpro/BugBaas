@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Easing, Modal, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Modal, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable } from "./motion";
 import { entryByBugId } from "../services/bugDexService";
 import { bugDexEntryName, rarityLabel, useI18n } from "../services/i18n";
@@ -155,22 +156,22 @@ const styles = StyleSheet.create({
   },
   card: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     overflow: "hidden",
     padding: 20,
     width: "100%"
   },
   kicker: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 16,
     fontWeight: "900",
     textTransform: "uppercase"
   },
   subtitle: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "900",
     marginTop: 4,
@@ -184,14 +185,14 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   beam: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
     height: 10,
     position: "absolute",
     width: 190
   },
   orbit: {
-    borderColor: "#15724f",
+    borderColor: "#128255",
     borderRadius: 75,
     borderStyle: "dashed",
     borderWidth: 2,
@@ -203,11 +204,11 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "16deg" }]
   },
   orbitB: {
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     transform: [{ rotate: "-16deg" }]
   },
   flash: {
-    backgroundColor: "#fff4b8",
+    backgroundColor: "rgba(59,82,41,0.94)",
     borderRadius: 90,
     height: 180,
     position: "absolute",
@@ -215,9 +216,9 @@ const styles = StyleSheet.create({
   },
   tradePod: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 112,
     justifyContent: "center",
@@ -253,18 +254,18 @@ const styles = StyleSheet.create({
   },
   result: {
     alignItems: "center",
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 14,
     width: "100%"
   },
   resultArt: {
     alignItems: "center",
-    backgroundColor: "#fff9df",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,81,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 136,
     justifyContent: "center",
@@ -279,21 +280,21 @@ const styles = StyleSheet.create({
     padding: 6
   },
   resultLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 10,
     textTransform: "uppercase"
   },
   resultName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 27,
     fontWeight: "900",
     marginTop: 2,
     textAlign: "center"
   },
   resultMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 13,
     fontWeight: "800",
     marginTop: 4,
@@ -318,8 +319,8 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     marginTop: 16,
     paddingHorizontal: 30,
     paddingVertical: 13

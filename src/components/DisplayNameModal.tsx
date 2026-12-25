@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "./AppText";
+import { BusyDots } from "./loading";
 import { MotionPressable as Pressable, PopIn } from "./motion";
 import { useI18n } from "../services/i18n";
 import { User } from "../types";
@@ -56,7 +58,7 @@ export function DisplayNameModal({ user, visible, onSave, onCancel }: Props) {
             onChangeText={setDisplayName}
           />
           <Pressable style={styles.button} disabled={busy} onPress={submit}>
-            {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.buttonText}>{t("common.save")}</Text>}
+            {busy ? <BusyDots color="#ffffff" /> : <Text style={styles.buttonText}>{t("common.save")}</Text>}
           </Pressable>
           {onCancel && (
             <Pressable style={styles.cancelButton} disabled={busy} onPress={cancel}>
@@ -73,45 +75,45 @@ export function DisplayNameModal({ user, visible, onSave, onCancel }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.58)",
+    backgroundColor: "rgba(20,51,42,0.58)",
     flex: 1,
     justifyContent: "center",
     padding: 24
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 18,
     width: "100%"
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900"
   },
   subtitle: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800",
     marginBottom: 14,
     marginTop: 4
   },
   input: {
-    backgroundColor: "#ffffff",
-    borderColor: "#cfd8d3",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 16,
     marginBottom: 12,
     padding: 14
   },
   button: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     minHeight: 52,
     justifyContent: "center"
   },
@@ -121,20 +123,20 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#cfd8d3",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     marginTop: 10,
     minHeight: 48
   },
   cancelButtonText: {
-    color: "#102018",
+    color: "#ffffff",
     fontWeight: "900"
   },
   error: {
-    color: "#b83227",
+    color: "#f2a49c",
     fontWeight: "800",
     marginTop: 10
   }

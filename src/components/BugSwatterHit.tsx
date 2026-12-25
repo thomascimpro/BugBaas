@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Animated, Easing, ImageStyle, StyleProp, StyleSheet } from "react-native";
+import { Animated, Easing, ImageStyle, StyleProp, StyleSheet, View } from "react-native";
 import type { ImageSourcePropType } from "react-native";
 
 type Props = {
@@ -47,11 +47,14 @@ export function BugSwatterHit({ bugSize, feedback, style }: Props) {
   }, [bugSize, feedback]);
 
   return (
-    <Animated.Image
-      resizeMode="contain"
-      source={bugSwatterImage as ImageSourcePropType}
-      style={[styles.swatter, swatterStyle, style]}
-    />
+    // Much larger than the bug and see-through at rest: it may never catch a touch meant for what lies below.
+    <View pointerEvents="none" style={styles.layer}>
+      <Animated.Image
+        resizeMode="contain"
+        source={bugSwatterImage as ImageSourcePropType}
+        style={[styles.swatter, swatterStyle, style]}
+      />
+    </View>
   );
 }
 
@@ -67,6 +70,12 @@ export function playBugSwatterFeedback(feedback: Animated.Value) {
 }
 
 const styles = StyleSheet.create({
+  layer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 5
+  },
   swatter: {
     position: "absolute",
     zIndex: 5

@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, Modal, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { MotionPressable as Pressable, Float3D, LeafBurst } from "./motion";
 import { useFeelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { type UserTier } from "../services/pointsService";
 import { playBugSound } from "../services/soundService";
 import { BugArtImage } from "./BugArtImage";
+import { StagePicture } from "./GardenWorld";
 
 type Props = {
   tier: UserTier | null;
@@ -47,16 +49,17 @@ export function RankUpModal({ tier, onClose }: Props) {
       <View style={styles.backdrop}>
         <Animated.View style={[styles.card, { borderColor: tier.frameColor, transform: [{ perspective: 900 }, { rotateY: scale.interpolate({ inputRange: [0.84, 1], outputRange: ["-40deg", "0deg"] }) }, { scale }] }]}>
           <View style={[styles.topBar, { backgroundColor: tier.frameColor }]} />
-          <Text style={[styles.kicker, { color: tier.frameColor }]}>{t("rankup.kicker")}</Text>
+          <Text style={[styles.kicker, { color: tier.frameAccent }]}>{t("rankup.kicker")}</Text>
           <LeafBurst />
           <Text style={styles.title}>{tr(tier.title)}</Text>
-          <View style={[styles.stage, { backgroundColor: tier.frameBackground }]}>
+          <View style={[styles.stage, { backgroundColor: "rgba(9,38,27,0.9)" }]}>
+            <StagePicture night />
             <Animated.View style={[styles.glow, { backgroundColor: tier.frameAccent, opacity: glowOpacity, transform: [{ scale: glowScale }] }]} />
             <Float3D><BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={Math.max(96, tier.bugSize)} /></Float3D>
           </View>
           <Text style={styles.body}>{t("rankup.body", { points: tier.minPoints })}</Text>
-          <Text style={[styles.reward, { color: tier.frameColor }]}>{tr(tier.rewardText)}</Text>
-          <Pressable style={[styles.button, { backgroundColor: tier.frameColor }]} onPress={onClose}>
+          <Text style={[styles.reward, { color: tier.frameAccent }]}>{tr(tier.rewardText)}</Text>
+          <Pressable style={styles.button} onPress={onClose}>
             <Text style={styles.buttonText}>{t("rankup.close")}</Text>
           </Pressable>
         </Animated.View>
@@ -68,15 +71,15 @@ export function RankUpModal({ tier, onClose }: Props) {
 const styles = StyleSheet.create({
   backdrop: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.6)",
+    backgroundColor: "rgba(20,51,42,0.6)",
     flex: 1,
     justifyContent: "center",
     padding: 24
   },
   card: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     borderWidth: 3,
     maxWidth: 440,
     overflow: "hidden",
@@ -97,7 +100,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase"
   },
   title: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 28,
     fontWeight: "900",
     marginTop: 4,
@@ -105,12 +108,12 @@ const styles = StyleSheet.create({
   },
   stage: {
     alignItems: "center",
-    borderRadius: 8,
-    height: 168,
+    borderRadius: 18,
+    height: 190,
     justifyContent: "center",
     marginTop: 14,
     overflow: "hidden",
-    width: 168
+    width: "100%"
   },
   glow: {
     borderRadius: 80,
@@ -119,7 +122,7 @@ const styles = StyleSheet.create({
     width: 160
   },
   body: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800",
     lineHeight: 20,
@@ -134,7 +137,8 @@ const styles = StyleSheet.create({
   },
   button: {
     alignItems: "center",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     marginTop: 18,
     minWidth: 160,
     paddingHorizontal: 22,

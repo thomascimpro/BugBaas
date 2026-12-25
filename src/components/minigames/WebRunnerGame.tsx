@@ -1,16 +1,21 @@
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, DimensionValue, Image, LayoutChangeEvent, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, Image, LayoutChangeEvent, PanResponder, StyleSheet, View } from "react-native";
 import { createArcadeSeed, loadArcadeHighScore, saveArcadeHighScore, seededLane } from "../../services/arcadeResultService";
 import { arcadeSquadAssistForUser } from "../../services/bugSquadGameBalance";
+import { vibrate } from "../../services/feelPreferences";
 import { useI18n } from "../../services/i18n";
 import { playBugSound } from "../../services/soundService";
+import { touchDown } from "../../services/touchDown";
 import { ArcadeRunResult, User } from "../../types";
+import { Text } from "../AppText";
 import { BugArtImage } from "../BugArtImage";
+import { MotionPressable } from "../motion";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
-import { SpriteCrop } from "./SpriteCrop";
-import { GameClock } from "./gameClock";
+import { FloatingText, GameFrame, GameReady, GameResult, Glider, Hearts, HudChip, ScrollingTile, Shake, Sparks, StepClock, gameArt, useGameLoop } from "./gameUi";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
+type Flash = { color: string; id: number; text?: string; x: number; y: number };
 type RunnerState = "ready" | "result" | "running";
 type EntityKind = "boost" | "flyer" | "magnet" | "nectar" | "shield" | "web";
 type RunnerEntity = { id: string; kind: EntityKind; lane: 0 | 1 | 2; y: number };
@@ -22,15 +27,10 @@ const maxHits = 3;
 const maxEntities = 42;
 const jumpDurationMs = 620;
 const difficultyRampMs = 52000;
-const referencePlayfieldWidth = 360;
-const maxPlayfieldScale = 2;
-const gameZoomScale = 0.82;
-const arcadeShowcaseImage = require("../../../assets/generated/arcade-showcase.png");
-const shieldEffectImage = require("../../../assets/generated/duel_effect_shield_hd.png");
-const speedEffectImage = require("../../../assets/generated/duel_effect_lightning_hd.png");
-const webEffectImage = require("../../../assets/generated/duel_effect_goo_hd.png");
-const coinPickupImage = require("../../../assets/minigames/extracted/web_coin.png");
-const gemPickupImage = require("../../../assets/minigames/extracted/web_gem.png");
+const ground = require("../../../assets/games/rennen.jpg");
+const tileRatio = 2;
+const entitySize = 88;
+const powerArt = { boost: gameArt.bliksem, magnet: gameArt.magneet, shield: gameArt.schild } as const;
 
 const emptyStats = (): RunnerStats => ({ combo: 0, hitCount: 0, maxCombo: 0, pickups: 0, scoreBonus: 0, startAt: 0 });
 
@@ -49,14 +49,17 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
   const [shield, setShield] = useState(false);
   const [magnetUntil, setMagnetUntil] = useState(0);
   const [boostUntil, setBoostUntil] = useState(0);
-  const [playfieldScale, setPlayfieldScale] = useState(1);
+  const [field, setField] = useState({ height: 0, width: 0 });
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const entitiesRef = useRef<RunnerEntity[]>([]);
+  const flashId = useRef(0);
   const finishingRef = useRef(false);
   const laneRef = useRef<0 | 1 | 2>(1);
   const jumpUntilRef = useRef(0);
   const shieldRef = useRef(false);
   const magnetUntilRef = useRef(0);
   const boostUntilRef = useRef(0);
-  const clockRef = useRef(new GameClock());
+  const clockRef = useRef(new StepClock());
   const seedRef = useRef(createArcadeSeed("web_runner", user.uid));
   const statsRef = useRef<RunnerStats>(emptyStats());
 
@@ -66,31 +69,24 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     return () => { active = false; };
   }, [user.uid]);
 
-  useEffect(() => {
-    if (state !== "running") return;
-    const id = setInterval(tick, tickMs);
-    return () => clearInterval(id);
-  }, [state, squadAssist.webRunner.collisionWindowBonus, squadAssist.webRunner.magnetBonusMs]);
-
-  useEffect(() => {
-    if (practice || state === "result") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
-    return () => subscription.remove();
-  }, [practice, state]);
+  useGameLoop(tickMs, state === "running", tick);
 
   // The responder is created once, so it needs the jump of the latest render.
   const jumpRef = useRef(jump);
   jumpRef.current = jump;
 
   const panResponder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dx) > 14 || Math.abs(gesture.dy) > 14,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onStartShouldSetPanResponder: () => true,
     onPanResponderRelease: (_, gesture) => {
       if (gesture.dy < -24 && Math.abs(gesture.dy) > Math.abs(gesture.dx)) {
         jumpRef.current();
         return;
       }
       if (gesture.dx > 20) moveLane(1);
-      if (gesture.dx < -20) moveLane(-1);
+      else if (gesture.dx < -20) moveLane(-1);
+      else jumpRef.current();
     }
   }), []);
 
@@ -100,16 +96,16 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     statsRef.current = { ...emptyStats(), startAt: clockRef.current.restart() };
     laneRef.current = 1;
     jumpUntilRef.current = 0;
-    jumpUntilRef.current = 0;
     shieldRef.current = squadAssist.webRunner.startShield;
     magnetUntilRef.current = 0;
     boostUntilRef.current = 0;
     setLane(1);
+    entitiesRef.current = [];
     setEntities([]);
+    setFlash(null);
     setScore(0);
     setHits(0);
     setCombo(0);
-    setJumpUntil(0);
     setJumpUntil(0);
     setShield(squadAssist.webRunner.startShield);
     setMagnetUntil(0);
@@ -119,32 +115,25 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     playBugSound("arcade_start");
   }
 
-  function updatePlayfieldLayout(event: LayoutChangeEvent) {
-    const { width } = event.nativeEvent.layout;
-    const nextScale = gameZoomScale * Math.max(1, Math.min(maxPlayfieldScale, width / referencePlayfieldWidth));
-    setPlayfieldScale((current) => Math.abs(current - nextScale) < 0.02 ? current : nextScale);
-  }
-
   function tick() {
+    if (finishingRef.current) return;
     const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
-    setEntities((current) => {
-      const speedBoost = now < boostUntilRef.current ? 0.18 : 0;
-      const difficulty = runnerDifficulty(elapsed);
-      const speed = difficulty.speed + speedBoost;
-      const moved = current.map((item) => ({ ...item, y: item.y + speed })).filter((item) => item.y < 112);
-      const spawned = spawnPattern(moved, elapsed);
-      const survivors: RunnerEntity[] = [];
-      const collisionWindow = 5 + squadAssist.webRunner.collisionWindowBonus;
-      for (const entity of spawned) {
-        const magnetCatch = isPickup(entity.kind) && now < magnetUntilRef.current && Math.abs(entity.lane - laneRef.current) <= 1 && Math.abs(entity.y - playerY) < 18;
-        const collides = entity.lane === laneRef.current && Math.abs(entity.y - playerY) <= collisionWindow;
-        if (collides || magnetCatch) handleCollision(entity, now);
-        else survivors.push(entity);
-      }
-      return survivors;
+    const speed = runnerDifficulty(elapsed).speed + (now < boostUntilRef.current ? 0.18 : 0);
+    const moved = entitiesRef.current.map((item) => ({ ...item, y: item.y + speed })).filter((item) => item.y < 112);
+    const collisionWindow = 5 + squadAssist.webRunner.collisionWindowBonus;
+    entitiesRef.current = spawnPattern(moved, elapsed).filter((entity) => {
+      const pulled = isPickup(entity.kind) && now < magnetUntilRef.current && Math.abs(entity.lane - laneRef.current) <= 1 && Math.abs(entity.y - playerY) < 18;
+      if (!pulled && (entity.lane !== laneRef.current || Math.abs(entity.y - playerY) > collisionWindow)) return true;
+      handleCollision(entity, now);
+      return false;
     });
+    setEntities(entitiesRef.current);
     setScore(liveScore(elapsed, statsRef.current));
+  }
+
+  function flashAt(entity: RunnerEntity, color: string, text?: string) {
+    setFlash({ color, id: flashId.current += 1, text, x: (field.width * (entity.lane + 0.5)) / 3, y: (field.height * playerY) / 100 });
   }
 
   function spawnPattern(items: RunnerEntity[], elapsed: number): RunnerEntity[] {
@@ -193,6 +182,7 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
         setBoostUntil(boostUntilRef.current);
       }
       setCombo(statsRef.current.combo);
+      flashAt(entity, entity.kind === "nectar" ? "#ffb648" : "#8fe9ff", entity.kind === "nectar" ? "+12" : t(`game.power.${entity.kind}`));
       return;
     }
     const jumping = now < jumpUntilRef.current;
@@ -207,11 +197,14 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
       playBugSound("arcade_hit");
       shieldRef.current = false;
       setShield(false);
+      flashAt(entity, "#7fe0ae");
       statsRef.current.combo = 0;
       setCombo(0);
       return;
     }
     statsRef.current.hitCount += 1;
+    flashAt(entity, "#ff6a55");
+    vibrate("success");
     playBugSound("arcade_hit");
     statsRef.current.combo = 0;
     setHits(statsRef.current.hitCount);
@@ -245,132 +238,119 @@ export function WebRunnerGame({ onBack, onResult, practice = false, ranked = fal
     const highScorePromise = practice ? Promise.resolve(bestScore) : saveArcadeHighScore(user.uid, "web_runner", finalScore);
     void highScorePromise.then((highScore) => {
       if (!practice) setBestScore(highScore);
-      const nextResult = { combo: statsRef.current.maxCombo, durationMs: resultDurationMs, hits: statsRef.current.hitCount, localHighScore: highScore, mode: "web_runner" as const, pickups: statsRef.current.pickups, score: finalScore, streak: statsRef.current.maxCombo, timestamp: new Date().toISOString() };
+      const nextResult: ArcadeRunResult = { combo: statsRef.current.maxCombo, durationMs: resultDurationMs, hits: statsRef.current.hitCount, localHighScore: highScore, mode: "web_runner", pickups: statsRef.current.pickups, score: finalScore, streak: statsRef.current.maxCombo, timestamp: new Date().toISOString() };
       setResult(nextResult);
       onResult?.(nextResult);
       setState("result");
     });
   }
 
-  function back() {
-    if (!practice && state !== "result") return;
-    if (practice) {
-      onBack();
-      return;
-    }
-    if (state === "running") {
-      Alert.alert(t("arcade.exitTitle"), t("arcade.exitBody"), [{ text: t("common.close"), style: "cancel" }, { text: t("arcade.backToArcade"), style: "destructive", onPress: onBack }]);
-      return;
-    }
-    onBack();
-  }
-
   const now = clockRef.current.now();
   const jumping = now < jumpUntil;
-  const canJump = !jumping;
-  const status = shield ? "Shield" : now < magnetUntil ? "Magnet" : now < boostUntil ? "Boost" : jumping ? "Jump" : `Combo ${combo}`;
+
+  const laneX = (item: number) => (field.width * (item + 0.5)) / 3;
+  const difficulty = runnerDifficulty(now - statsRef.current.startAt);
+  const tile = field.width * tileRatio;
+  // The ground passes under the player exactly as fast as everything lying on it.
+  const groundSpeed = Math.round((difficulty.speed + (now < boostUntil ? 0.18 : 0)) * 5) / 5;
+  const passMs = field.height ? (tile / ((groundSpeed * field.height) / 100)) * tickMs : 6000;
+  const power = shield ? "shield" : now < magnetUntil ? "magnet" : now < boostUntil ? "boost" : null;
 
   return (
-    <View style={styles.shell}>
-      <View style={styles.header}>
-        <View><Text style={styles.title}>{t("arcade.webRunner.title")}</Text><Text style={styles.meta}>Best score: {bestScore}</Text></View>
-        {(practice || state === "result") && <Pressable style={styles.closeButton} onPress={back}><Text style={styles.closeText}>x</Text></Pressable>}
-      </View>
-      {state === "ready" && <Ready onStart={startRun} />}
-      {state === "running" && (
-        <View style={styles.game} {...panResponder.panHandlers}>
-          <View style={styles.hud}><Text style={styles.hudText}>{score}</Text><Text style={styles.hudText}>{maxHits - hits}/{maxHits} HP</Text><Text style={styles.hudText}>{status}</Text></View>
-          <Pressable style={styles.playfield} onLayout={updatePlayfieldLayout} onPress={jump}>
-            <SpriteCrop rect={{ x: 20, y: 20, width: 724, height: 724 }} sheetHeight={1536} sheetWidth={1536} source={arcadeShowcaseImage} style={styles.backgroundArt} />
-            <View style={styles.distanceShade} />
-            <View style={styles.squadOverlay}><ArcadeSquadAssist compact label={`Squad ${squadAssist.activeCount}/3`} user={user} /></View>
-            {[0, 1, 2].map((item) => (
-              <View key={item} style={[styles.lane, lane === item && styles.activeLane]}>
-                <Text style={[styles.laneLabel, lane === item && styles.activeLaneLabel]}>{item === 0 ? "LEFT" : item === 1 ? "MID" : "RIGHT"}</Text>
-              </View>
-            ))}
-            {entities.map((entity) => <RunnerEntityView key={entity.id} entity={entity} scale={playfieldScale} />)}
-            <View style={[styles.jumpArc, jumping && styles.jumpArcActive, { left: laneLeft(lane), transform: [{ scale: playfieldScale }] }]} />
-            <View style={[styles.playerShadow, { left: laneLeft(lane), opacity: jumping ? 0.34 : 1, transform: [{ scale: jumping ? playfieldScale * 0.62 : playfieldScale }] }]} />
-            <View style={[styles.player, jumping && styles.playerJump, { left: laneLeft(lane), transform: [{ scale: jumping ? playfieldScale * 1.12 : playfieldScale }] }]}>
-              <LifePips current={maxHits - hits} max={maxHits} />
-              {jumping && <Text style={styles.jumpBadge}>JUMP</Text>}
-              {shield && <Image accessibilityIgnoresInvertColors resizeMode="contain" source={shieldEffectImage} style={styles.playerEffect} />}
-              <BugArtImage bugId="fruitvlieg" fallbackVariant="dragonfly" size={58} />
-            </View>
-          </Pressable>
-          <View style={styles.controls}>
-            <Pressable style={styles.controlButton} onPress={() => moveLane(-1)}><Text style={styles.controlText}>Left</Text></Pressable>
-            <Pressable disabled={!canJump} style={[styles.controlButton, styles.jumpButton, !canJump && styles.jumpButtonDisabled]} onPress={jump}>
-              <Text style={styles.controlText}>{canJump ? "Jump webs" : "Landing"}</Text>
-            </Pressable>
-            <Pressable style={styles.controlButton} onPress={() => moveLane(1)}><Text style={styles.controlText}>Right</Text></Pressable>
-          </View>
-        </View>
+    <GameFrame best={bestScore} onBack={onBack} practice={practice} state={state} title={t("arcade.webRunner.title")}>
+      {state === "ready" && (
+        <GameReady
+          background={ground}
+          hero={<Runner jumping={false} shield={false} size={132} />}
+          onStart={startRun}
+          testID="web-runner-start"
+          tips={[{ icon: gameArt.web, text: t("game.runner.tip1") }, { icon: gameArt.nectar, text: t("game.runner.tip2") }, { icon: gameArt.schild, text: t("game.runner.tip3") }]}
+          title={t("game.runner.goal")}
+        />
       )}
-      {state === "result" && result && <Result ranked={ranked} result={result} onBack={onBack} onRetry={startRun} />}
-    </View>
+      {state === "running" && (
+        <Shake hits={hits} style={styles.game}>
+          <View accessibilityLabel={t("game.runner.tip1")} onLayout={(event: LayoutChangeEvent) => setField({ height: event.nativeEvent.layout.height, width: event.nativeEvent.layout.width })} style={styles.playfield} testID="web-runner-field" {...panResponder.panHandlers}>
+            <ScrollingTile direction="down" durationMs={passMs} height={field.height} size={tile} source={ground} width={field.width} />
+            <LinearGradient colors={["rgba(3,14,24,0.7)", "rgba(3,14,24,0)", "rgba(3,14,24,0)", "rgba(3,14,24,0.45)"]} locations={[0, 0.3, 0.75, 1]} pointerEvents="none" style={StyleSheet.absoluteFill} />
+            {field.height > 0 && (
+              <>
+                {entities.map((entity) => <Glider key={entity.id} ms={tickMs} x={laneX(entity.lane) - entitySize / 2} y={(entity.y * field.height) / 100 - entitySize / 2}><RunnerThing kind={entity.kind} /></Glider>)}
+                <Glider ms={110} x={laneX(lane) - 48} y={(playerY * field.height) / 100 - 48}><Runner jumping={jumping} shield={shield} size={96} /></Glider>
+                {flash && <Sparks key={flash.id} color={flash.color} x={flash.x} y={flash.y} />}
+                {flash?.text ? <FloatingText key={`t${flash.id}`} color={flash.color} x={flash.x} y={flash.y - 50}>{flash.text}</FloatingText> : null}
+              </>
+            )}
+            <View pointerEvents="none" style={styles.hud}>
+              <HudChip icon={gameArt.munt} label={String(score)} />
+              {power ? <HudChip hot icon={powerArt[power]} label={t(`game.power.${power}`)} /> : combo > 1 ? <HudChip hot={combo > 2} label={t("game.chain", { count: combo })} /> : <View />}
+              <HudChip><Hearts current={maxHits - hits} max={maxHits} /></HudChip>
+            </View>
+            <View pointerEvents="none" style={styles.squad}><ArcadeSquadAssist compact label={`${squadAssist.activeCount}/3`} user={user} /></View>
+          </View>
+          <View style={styles.controls}>
+            <Control label={t("game.left")} onPress={() => moveLane(-1)} turn="135deg" />
+            <MotionPressable accessibilityLabel={t("game.jump")} disabled={jumping} {...touchDown(jump)} style={[styles.jump, jumping && styles.jumpBusy]}><Text style={styles.jumpText}>{t("game.jump")}</Text></MotionPressable>
+            <Control label={t("game.right")} onPress={() => moveLane(1)} turn="-45deg" />
+          </View>
+        </Shake>
+      )}
+      {state === "result" && result && (
+        <GameResult
+          background={ground}
+          facts={[{ icon: gameArt.nectar, text: t("game.collected", { count: result.pickups }) }, { icon: gameArt.bliksem, text: t("game.chain", { count: result.combo }) }]}
+          onBack={onBack}
+          onRetry={startRun}
+          ranked={ranked}
+          result={result}
+        />
+      )}
+    </GameFrame>
   );
 }
 
-function Ready({ onStart }: { onStart: () => void }) {
+function Control({ label, onPress, turn }: { label: string; onPress: () => void; turn: string }) {
   return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Run the web tunnel</Text>
-      <Text style={styles.body}>Swipe left/right to dodge. Jump over sticky webs. Pick up nectar, shields, magnets, and boost.</Text>
-      <Pressable style={styles.primaryButton} onPress={onStart}><Text style={styles.primaryText}>Start</Text></Pressable>
-    </View>
+    <MotionPressable accessibilityLabel={label} {...touchDown(onPress)} style={styles.control}>
+      <View style={[styles.controlMark, { marginLeft: turn === "135deg" ? 8 : -8, transform: [{ rotate: turn }] }]} />
+    </MotionPressable>
   );
 }
 
-function Result({ onBack, onRetry, ranked, result }: { onBack: () => void; onRetry: () => void; ranked: boolean; result: ArcadeRunResult }) {
+function Runner({ jumping, shield, size }: { jumping: boolean; shield: boolean; size: number }) {
+  const wiggle = useRef(new Animated.Value(0)).current;
+  const lift = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(wiggle, { duration: 110, easing: Easing.inOut(Easing.quad), isInteraction: false, toValue, useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([step(1), step(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [wiggle]);
+  useEffect(() => {
+    if (!jumping) return;
+    const animation = Animated.sequence([
+      Animated.timing(lift, { duration: jumpDurationMs * 0.48, easing: Easing.out(Easing.quad), isInteraction: false, toValue: 1, useNativeDriver: true }),
+      Animated.timing(lift, { duration: jumpDurationMs * 0.48, easing: Easing.in(Easing.quad), isInteraction: false, toValue: 0, useNativeDriver: true })
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [jumping, lift]);
   return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Web Runner result</Text>
-      <Text style={styles.score}>{result.score}</Text>
-      <Text style={styles.body}>Best score: {result.localHighScore}</Text>
-      <Text style={styles.body}>Pickups: {result.pickups} | Hits: {result.hits} | Combo: {result.combo}</Text>
-      {!ranked && <Pressable style={styles.primaryButton} onPress={onRetry}><Text style={styles.primaryText}>Retry</Text></Pressable>}
-      {!ranked && <Pressable style={styles.secondaryButton} onPress={onBack}><Text style={styles.secondaryText}>Back to Arena</Text></Pressable>}
+    <View style={[styles.runner, { height: size, width: size }]}>
+      <Animated.View style={[styles.shadow, { height: size * 0.62, opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0.25] }), transform: [{ translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [6, 30] }) }, { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 0.7] }) }], width: size * 0.62 }]} />
+      <Animated.View style={{ transform: [{ translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -34] }) }, { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.42] }) }, { rotate: wiggle.interpolate({ inputRange: [0, 1], outputRange: ["-6deg", "6deg"] }) }] }}>
+        <BugArtImage bugId="lieveheersbeestje" size={size} />
+      </Animated.View>
+      {shield && <Image source={gameArt.schild} style={[styles.runnerShield, { height: size * 0.46, width: size * 0.46 }]} />}
     </View>
   );
 }
 
-function LifePips({ current, max }: { current: number; max: number }) {
-  return (
-    <View style={styles.lifePips}>
-      {Array.from({ length: max }).map((_, index) => (
-        <View key={index} style={[styles.lifePip, index >= current && styles.lifePipEmpty]} />
-      ))}
-    </View>
-  );
-}
-
-function RunnerEntityView({ entity, scale }: { entity: RunnerEntity; scale: number }) {
-  const left = laneLeft(entity.lane);
-  const top = `${entity.y}%` as DimensionValue;
-  if (entity.kind === "web") {
-    return <View style={[styles.entity, styles.webEntity, { left, top, transform: [{ scale }] }]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={webEffectImage} style={styles.webArt} /></View>;
-  }
-  if (entity.kind === "flyer") {
-    return <View style={[styles.entity, styles.flyerEntity, { left, top, transform: [{ rotate: "7deg" }, { scale }] }]}><Text style={styles.enemyLabel}>ENEMY</Text><BugArtImage bugId="hoornaar" fallbackVariant="dragonfly" size={64} /></View>;
-  }
-  if (entity.kind === "shield") {
-    return <View style={[styles.entity, styles.pickupEntity, { left, top, transform: [{ scale }] }]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={shieldEffectImage} style={styles.pickupArt} /></View>;
-  }
-  if (entity.kind === "boost") {
-    return <View style={[styles.entity, styles.pickupEntity, { left, top, transform: [{ scale }] }]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={speedEffectImage} style={styles.pickupArt} /></View>;
-  }
-  return (
-    <View style={[styles.entity, styles.pickupEntity, entity.kind === "magnet" && styles.magnetEntity, { left, top, transform: [{ scale }] }]}>
-      <Image accessibilityIgnoresInvertColors resizeMode="contain" source={entity.kind === "magnet" ? gemPickupImage : coinPickupImage} style={styles.pickupArt} />
-    </View>
-  );
-}
-
-function laneLeft(lane: 0 | 1 | 2): DimensionValue {
-  return `${16.666 + lane * 33.333}%` as DimensionValue;
-}
+const RunnerThing = React.memo(function RunnerThing({ kind }: { kind: EntityKind }) {
+  if (kind === "web") return <Image fadeDuration={0} source={gameArt.web} style={styles.web} />;
+  if (kind === "flyer") return <View style={styles.flyer}><BugArtImage bugId="hoornaar" fallbackVariant="dragonfly" size={76} /></View>;
+  return <View style={styles.pickup}><View style={styles.pickupGlow} /><Image fadeDuration={0} source={kind === "nectar" ? gameArt.nectar : powerArt[kind]} style={styles.pickupArt} /></View>;
+});
 
 function isPickup(kind: EntityKind) {
   return kind === "boost" || kind === "magnet" || kind === "nectar" || kind === "shield";
@@ -393,54 +373,22 @@ function liveScore(elapsedMs: number, run: RunnerStats) {
 }
 
 const styles = StyleSheet.create({
-  activeLane: { backgroundColor: "rgba(215,189,87,0.2)", borderColor: "#d7bd57", borderWidth: 3 },
-  activeLaneLabel: { backgroundColor: "#d7bd57", color: "#102018" },
-  backgroundArt: { bottom: 0, left: 0, opacity: 0.95, position: "absolute", right: 0, top: 0 },
-  body: { color: "#dfe9df", fontSize: 15, fontWeight: "700", lineHeight: 22, textAlign: "center" },
-  closeButton: { alignItems: "center", backgroundColor: "#f9fbf7", borderRadius: 10, height: 44, justifyContent: "center", width: 44 },
-  closeText: { color: "#102018", fontSize: 24, fontWeight: "900" },
-  controlButton: { alignItems: "center", backgroundColor: "rgba(249,251,247,0.92)", borderRadius: 8, flex: 1, justifyContent: "center", minHeight: 46, overflow: "hidden" },
-  controlText: { color: "#102018", fontSize: 14, fontWeight: "900" },
-  controls: { backgroundColor: "#071d12", flexDirection: "row", gap: 8, paddingBottom: 12, paddingHorizontal: 12, paddingTop: 10 },
-  distanceShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(7,29,18,0.26)" },
-  enemyLabel: { backgroundColor: "#ef4444", borderColor: "#f9fbf7", borderRadius: 999, borderWidth: 1, color: "#f9fbf7", fontSize: 8, fontWeight: "900", overflow: "hidden", paddingHorizontal: 5, paddingVertical: 1, position: "absolute", top: -12, zIndex: 2 },
-  entity: { alignItems: "center", height: 58, justifyContent: "center", marginLeft: -29, position: "absolute", width: 58, zIndex: 3 },
-  flyerEntity: { backgroundColor: "rgba(239,68,68,0.24)", borderColor: "#ef4444", borderRadius: 18, borderWidth: 3, height: 72, marginLeft: -36, transform: [{ rotate: "7deg" }], width: 72 },
-  game: { flex: 1, position: "relative" },
-  header: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 8 },
-  hud: { backgroundColor: "rgba(7,29,18,0.9)", borderBottomColor: "rgba(215,189,87,0.55)", borderBottomWidth: 1, flexDirection: "row", justifyContent: "space-between", minHeight: 28, paddingBottom: 5, paddingHorizontal: 12, paddingTop: 2 },
-  hudText: { color: "#d7bd57", fontSize: 13, fontWeight: "900" },
-  jumpArc: { borderColor: "rgba(215,189,87,0.0)", borderRadius: 999, borderTopWidth: 0, bottom: 42, height: 90, marginLeft: -34, position: "absolute", width: 68, zIndex: 5 },
-  jumpArcActive: { borderColor: "rgba(215,189,87,0.9)", borderStyle: "dashed", borderTopWidth: 4 },
-  jumpBadge: { backgroundColor: "#102018", borderColor: "#d7bd57", borderRadius: 999, borderWidth: 1, color: "#d7bd57", fontSize: 9, fontWeight: "900", overflow: "hidden", paddingHorizontal: 5, paddingVertical: 1, position: "absolute", top: -13 },
-  jumpButton: { backgroundColor: "#d7bd57" },
-  jumpButtonDisabled: { backgroundColor: "#9ca3af", opacity: 0.82 },
-  jumpCooldownFill: { backgroundColor: "rgba(16,32,24,0.2)", bottom: 0, left: 0, position: "absolute", top: 0 },
-  lane: { alignItems: "center", borderColor: "rgba(255,255,255,0.5)", borderRadius: 18, borderStyle: "dashed", borderWidth: 2, flex: 1, justifyContent: "flex-start", paddingTop: 44 },
-  laneLabel: { backgroundColor: "rgba(16,32,24,0.7)", borderRadius: 999, color: "rgba(255,255,255,0.78)", fontSize: 10, fontWeight: "900", overflow: "hidden", paddingHorizontal: 7, paddingVertical: 3 },
-  lifePip: { backgroundColor: "#22c55e", borderColor: "#f9fbf7", borderRadius: 999, borderWidth: 1, height: 9, width: 20 },
-  lifePipEmpty: { backgroundColor: "rgba(239,68,68,0.45)", borderColor: "rgba(249,251,247,0.45)" },
-  lifePips: { flexDirection: "row", gap: 3, position: "absolute", top: -15, zIndex: 9 },
-  magnetEntity: { backgroundColor: "rgba(56,189,248,0.22)", borderColor: "#38bdf8" },
-  meta: { color: "#a9b8ae", fontSize: 12, fontWeight: "800" },
-  panel: { alignItems: "center", backgroundColor: "rgba(16,32,24,0.94)", borderColor: "#d7bd57", borderRadius: 10, borderWidth: 1, gap: 14, margin: 16, padding: 18 },
-  panelTitle: { color: "#f9fbf7", fontSize: 26, fontWeight: "900", textAlign: "center" },
+  control: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.14)", borderColor: "rgba(255,255,255,0.3)", borderRadius: 26, borderWidth: 1, height: 64, justifyContent: "center", width: 84 },
+  controlMark: { borderBottomWidth: 6, borderColor: "#ffffff", borderRadius: 3, borderRightWidth: 6, height: 22, width: 22 },
+  controls: { backgroundColor: "#0b2c1f", flexDirection: "row", gap: 10, padding: 12 },
+  flyer: { alignItems: "center", height: entitySize, justifyContent: "center", transform: [{ rotate: "180deg" }], width: entitySize },
+  game: { flex: 1 },
+  hud: { flexDirection: "row", gap: 7, justifyContent: "space-between", left: 10, position: "absolute", right: 10, top: 10 },
+  jump: { alignItems: "center", backgroundColor: "#ffc93a", borderRadius: 26, flex: 1, height: 64, justifyContent: "center" },
+  jumpBusy: { opacity: 0.55 },
+  jumpText: { color: "#3b2300", fontSize: 22, fontWeight: "900" },
+  pickup: { alignItems: "center", height: entitySize, justifyContent: "center", width: entitySize },
   pickupArt: { height: 58, width: 58 },
-  pickupEntity: { backgroundColor: "rgba(215,189,87,0.18)", borderColor: "rgba(215,189,87,0.75)", borderRadius: 999, borderWidth: 2 },
-  player: { alignItems: "center", backgroundColor: "rgba(249,251,247,0.9)", borderColor: "#d7bd57", borderRadius: 18, borderWidth: 3, bottom: 24, height: 74, justifyContent: "center", marginLeft: -37, position: "absolute", width: 74, zIndex: 6 },
-  playerEffect: { height: 88, opacity: 0.58, position: "absolute", width: 88 },
-  playerJump: { bottom: 118, shadowColor: "#d7bd57", shadowOffset: { height: 0, width: 0 }, shadowOpacity: 0.75, shadowRadius: 14, transform: [{ scale: 1.12 }] },
-  playerShadow: { backgroundColor: "rgba(0,0,0,0.26)", borderRadius: 999, bottom: 20, height: 14, marginLeft: -25, position: "absolute", width: 50, zIndex: 4 },
-  playerShadowJump: { opacity: 0.34, transform: [{ scale: 0.62 }] },
-  playfield: { flex: 1, flexDirection: "row", gap: 10, overflow: "hidden", padding: 14, paddingBottom: 28 },
-  primaryButton: { alignItems: "center", backgroundColor: "#168251", borderRadius: 8, justifyContent: "center", minHeight: 52, paddingHorizontal: 20, width: "100%" },
-  primaryText: { color: "#fff", fontSize: 18, fontWeight: "900" },
-  score: { color: "#d7bd57", fontSize: 56, fontWeight: "900" },
-  secondaryButton: { alignItems: "center", borderColor: "#d7e1d9", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 48, paddingHorizontal: 20, width: "100%" },
-  secondaryText: { color: "#f9fbf7", fontSize: 16, fontWeight: "900" },
-  shell: { backgroundColor: "#071d12", flex: 1 },
-  squadOverlay: { position: "absolute", right: 10, top: 10, zIndex: 8 },
-  title: { color: "#f9fbf7", fontSize: 24, fontWeight: "900" },
-  webArt: { height: 70, opacity: 0.9, width: 70 },
-  webEntity: { bottom: undefined }
+  pickupGlow: { backgroundColor: "rgba(255,217,94,0.28)", borderRadius: 38, height: 76, position: "absolute", width: 76 },
+  playfield: { flex: 1, overflow: "hidden" },
+  runner: { alignItems: "center", justifyContent: "center" },
+  runnerShield: { bottom: -4, position: "absolute", right: -4 },
+  shadow: { backgroundColor: "#04140c", borderRadius: 60, position: "absolute" },
+  squad: { left: 8, position: "absolute", top: 58 },
+  web: { height: entitySize, width: entitySize }
 });

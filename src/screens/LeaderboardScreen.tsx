@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
-import { MotionPressable as Pressable, Float3D } from "../components/motion";
+import { FlatList, StyleSheet, View } from "react-native";
+import { Text } from "../components/AppText";
+import { SkeletonList } from "../components/loading";
+import { MotionPressable as Pressable, Chevron, Float3D } from "../components/motion";
 import { BugArtImage } from "../components/BugArtImage";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { LastCatchSummary, LeaderboardRow } from "../components/LeaderboardRow";
@@ -23,32 +25,32 @@ type Props = {
 };
 
 const podiumStyles = [
-  { border: "#d7bd57", background: "#fff7d6", shine: "#f4d76a", text: "#6f560c", bugId: "doodshoofdvlinder" },
-  { border: "#b9c1c8", background: "#f3f6f7", shine: "#dfe5e8", text: "#4d5960", bugId: "boktor" },
-  { border: "#b87842", background: "#fff0df", shine: "#e2a56d", text: "#6e3f1e", bugId: "duizendpoot" }
+  { border: "#f5c542", background: "rgba(74,56,8,0.94)", shine: "#f4d76a", text: "#ffe48a", bugId: "doodshoofdvlinder" },
+  { border: "#b9c1c8", background: "rgba(44,58,64,0.94)", shine: "#dfe5e8", text: "#eaf2f6", bugId: "boktor" },
+  { border: "#b87842", background: "rgba(74,42,20,0.94)", shine: "#e2a56d", text: "#ffd0a3", bugId: "duizendpoot" }
 ];
 type RankingMode = "score" | "duel";
 
 const seasonRewardBadges = [
-  { color: "#f59f00", label: "#1 ★★★★" },
-  { color: "#9c36b5", label: "#2 ★★★ ×2" },
-  { color: "#9c36b5", label: "#3 ★★★" },
-  { color: "#228be6", label: "#4 ★★" },
-  { color: "#228be6", label: "#5 ★★" }
+  { color: "#ffd88f", label: "#1 ★★★★" },
+  { color: "#dea0ee", label: "#2 ★★★ ×2" },
+  { color: "#dea0ee", label: "#3 ★★★" },
+  { color: "#92cbfc", label: "#4 ★★" },
+  { color: "#92cbfc", label: "#5 ★★" }
 ];
 
 const seasonRewardVisuals = {
-  Zeldzaam: { color: "#228be6", stars: "★★" },
-  Episch: { color: "#9c36b5", stars: "★★★" },
-  Legendarisch: { color: "#f59f00", stars: "★★★★" }
+  Zeldzaam: { color: "#92cbfc", stars: "★★" },
+  Episch: { color: "#dea0ee", stars: "★★★" },
+  Legendarisch: { color: "#ffd88f", stars: "★★★★" }
 };
 
 const rarityVisuals: Record<BugDexRarity, { color: string; stars: string }> = {
-  Gewoon: { color: "#2f9e44", stars: "★" },
-  Zeldzaam: { color: "#228be6", stars: "★★" },
-  Episch: { color: "#9c36b5", stars: "★★★" },
-  Legendarisch: { color: "#f59f00", stars: "★★★★" },
-  Mythisch: { color: "#ef4444", stars: "★★★★★" }
+  Gewoon: { color: "#a0eeaf", stars: "★" },
+  Zeldzaam: { color: "#92cbfc", stars: "★★" },
+  Episch: { color: "#dea0ee", stars: "★★★" },
+  Legendarisch: { color: "#ffd88f", stars: "★★★★" },
+  Mythisch: { color: "#ff8f8f", stars: "★★★★★" }
 };
 
 function duelRating(user: User): number {
@@ -85,14 +87,16 @@ export function LeaderboardScreen({ currentUser, onBack: _onBack, onSelectUser }
   useEffect(() => {
     let active = true;
     async function load() {
-      const [nextUsers, previousSeason] = await Promise.all([listLeaderboardUsers({ complete: true, maxAgeMs: 60 * 1000 }), getDuelSeasonSummary().catch(() => null)]);
-      const catchUsers = nextUsers;
-      const catchPairs = await Promise.all(catchUsers.map(async (item) => [item.uid, await latestCatchForUser(item)] as const));
+      void getDuelSeasonSummary().then((previousSeason) => {
+        if (active) setLastSeasonWinner(previousSeason?.top5[0]?.displayName ?? "");
+      }).catch(() => undefined);
+      const nextUsers = await listLeaderboardUsers({ complete: true, maxAgeMs: 60 * 1000 });
       if (!active) return;
       setUsers(nextUsers);
-      setLastSeasonWinner(previousSeason?.top5[0]?.displayName ?? "");
-      setLastCatches(Object.fromEntries(catchPairs.filter((item): item is readonly [string, LastCatchSummary] => Boolean(item[1]))));
       setLoading(false);
+      const catchPairs = await Promise.all(nextUsers.map(async (item) => [item.uid, await latestCatchForUser(item)] as const));
+      if (!active) return;
+      setLastCatches(Object.fromEntries(catchPairs.filter((item): item is readonly [string, LastCatchSummary] => Boolean(item[1]))));
     }
     void load().catch(() => {
       if (active) setLoading(false);
@@ -146,10 +150,10 @@ export function LeaderboardScreen({ currentUser, onBack: _onBack, onSelectUser }
       <View style={styles.seasonCard}>
         <Pressable style={styles.seasonHeaderRow} onPress={() => setSeasonOpen((current) => !current)}>
           <View style={styles.seasonHeaderText}>
-            <Text style={styles.seasonTitle}>Maandelijkse Duel Season</Text>
+            <Text style={styles.seasonTitle}>Duelseizoen van deze maand</Text>
             <Text style={styles.seasonMeta}>Eindigt: {duelSeasonEndLabel()} · jij {ownDuelRank ? `#${ownDuelRank}` : "-"}</Text>
           </View>
-          <Text style={styles.seasonDropdownIcon}>{seasonOpen ? "▲" : "▼"}</Text>
+          <Chevron open={seasonOpen} />
         </Pressable>
         {seasonOpen && (
           <View style={styles.seasonDetails}>
@@ -178,7 +182,7 @@ export function LeaderboardScreen({ currentUser, onBack: _onBack, onSelectUser }
           );
         })}
       </View>
-      {loading ? <ActivityIndicator /> : (
+      {loading ? <SkeletonList height={104} /> : (
         <FlatList
           data={visibleUsers.slice(3)}
           keyExtractor={(user) => user.uid}
@@ -252,9 +256,9 @@ function Podium({ lastCatches, metricLabel, metricValue, users, onSelectUser }: 
 const styles = StyleSheet.create({
   header: {
     alignItems: "center",
-    backgroundColor: "#0d1d15",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     flexDirection: "row",
     gap: 12,
@@ -268,7 +272,7 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   headerSubtitle: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 13,
     fontWeight: "800"
   },
@@ -276,16 +280,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "rgba(215,189,87,0.16)",
     borderColor: "rgba(215,189,87,0.45)",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     height: 86,
     justifyContent: "center",
     width: 86
   },
   filterCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 10
@@ -300,23 +304,23 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   filterLabel: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     textTransform: "uppercase"
   },
   filterValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginTop: 2
   },
   filterAction: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#15724f",
+    color: "#94fad1",
     flexShrink: 0,
     fontSize: 12,
     fontWeight: "900",
@@ -329,19 +333,19 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   filterOption: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 9
   },
   filterOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   filterOptionText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -355,16 +359,15 @@ const styles = StyleSheet.create({
   },
   podiumCard: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 3,
-    elevation: 3,
     flex: 1,
     minHeight: 186,
     overflow: "hidden",
     padding: 10,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.12,
     shadowRadius: 8
@@ -382,13 +385,13 @@ const styles = StyleSheet.create({
     width: 40
   },
   podiumRank: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginTop: 4
   },
   podiumName: {
-    color: "#17211c",
+    color: "#ffffff",
     flexShrink: 1,
     fontSize: 16,
     fontWeight: "900",
@@ -403,7 +406,7 @@ const styles = StyleSheet.create({
     lineHeight: 20
   },
   podiumPoints: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 3,
@@ -429,8 +432,8 @@ const styles = StyleSheet.create({
   },
   podiumLastCatchBug: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderRadius: 7,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 12,
     borderWidth: 2,
     height: 28,
     justifyContent: "center",
@@ -457,9 +460,9 @@ const styles = StyleSheet.create({
     paddingBottom: 120
   },
   seasonCard: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7bd57",
-    borderRadius: 12,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 7,
     marginBottom: 10,
@@ -475,7 +478,7 @@ const styles = StyleSheet.create({
     paddingTop: 8
   },
   seasonDropdownIcon: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 15,
     fontWeight: "900"
   },
@@ -484,21 +487,21 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   seasonMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 14
   },
   seasonOwnRankLabel: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900"
   },
   seasonOwnRankPill: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 10,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     minWidth: 54,
     paddingHorizontal: 8,
@@ -510,12 +513,12 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   seasonOwnReward: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900"
   },
   seasonRewardChip: {
-    backgroundColor: "#ffffff",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 7,
@@ -531,28 +534,28 @@ const styles = StyleSheet.create({
     gap: 5
   },
   seasonRule: {
-    color: "#33443c",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 14
   },
   seasonTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
   rankModeButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     paddingVertical: 9
   },
   rankModeButtonActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   rankModeRow: {
     flexDirection: "row",
@@ -560,7 +563,7 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   rankModeText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },

@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Image, Modal, ScrollView, StyleProp, StyleSheet, Text, TextInput, View, ViewStyle } from "react-native";
-import { MotionPressable as Pressable, Float3D, Gleam, ProgressFill } from "../components/motion";
+import { Alert, Image, Modal, ScrollView, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BusyText } from "../components/loading";
+import { MotionPressable as Pressable, Chevron, Float3D, Gleam, ProgressFill, useGrowingCount } from "../components/motion";
 import { Bug3D } from "../components/Bug3D";
+import { StagePicture } from "../components/GardenWorld";
 import { BugArtImage } from "../components/BugArtImage";
 import { BugJarArt } from "../components/BugJarArt";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
@@ -76,7 +79,6 @@ const emptyDailyUpgradeUsage: DailyUpgradeUsage = {
   "Episch-Legendarisch": false,
   "Legendarisch-Mythisch": false
 };
-const activeBugSquadHeroImage = require("../../assets/generated/active-bug-squad-selection-hd.jpg");
 const bugDexWorkshopImage = require("../../assets/generated/bugdex-workshop-shortcut.png");
 const bugDexUpgradeImage = require("../../assets/generated/bugdex-upgrades-button-hd.png");
 const rarityStarImage = require("../../assets/buddy/kenney/extracted/ui-pack/PNG/Yellow/Default/star.png");
@@ -535,7 +537,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
               <Pressable
                 key={rarity}
                 accessibilityLabel={rarityLabel(rarity, t)}
-                style={[styles.tradeRarityFilterButton, active && styles.tradeRarityFilterButtonActive, { borderColor: active ? rarityColors[rarity] : "#c6d3cc" }]}
+                style={[styles.tradeRarityFilterButton, active && styles.tradeRarityFilterButtonActive, { borderColor: active ? rarityColors[rarity] : "rgba(255,255,255,0.18)" }]}
                 onPress={() => onSelectRarity(rarity)}
               >
                 <RarityStarImages rarity={rarity} size={8} />
@@ -824,6 +826,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
     }
   }
 
+  const shownCards = useGrowingCount(dexCards.length);
   const dexList = (
     <>
       <View style={styles.setCard}>
@@ -838,7 +841,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
               {t("bugdex.setProgress", { owned: selectedSetOwnedCount, total: selectedSetTotalCount, progress: selectedSetProgress })}
             </Text>
           </View>
-          <Text style={styles.setChevron}>{setPickerOpen ? "^" : "v"}</Text>
+          <Chevron open={setPickerOpen} />
         </Pressable>
         <Text style={styles.setDescription}>{selectedSetDescription}</Text>
         {setPickerOpen && (
@@ -887,7 +890,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
             const label = rarity === "all" ? t("bugdex.filterAll") : rarityLabel(rarity, t);
             const rarityChipStyle = rarity === "all"
               ? active && styles.rarityFilterChipActive
-              : active && { backgroundColor: "#fffdf2", borderColor: rarityColors[rarity] };
+              : active && { backgroundColor: "rgba(13,48,34,0.92)", borderColor: rarityColors[rarity] };
             return (
               <Pressable
                 key={rarity}
@@ -909,7 +912,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
 
       {dexCards.length ? (
         <View style={styles.grid}>
-          {dexCards.map(({ entry, index, inventoryItem, unlockItem }, position) => {
+          {dexCards.slice(0, shownCards).map(({ entry, index, inventoryItem, unlockItem }, position) => {
             const color = rarityColors[entry.rarity];
             const owned = Boolean(inventoryItem);
             const everHad = !owned && Boolean(unlockItem);
@@ -918,12 +921,12 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
             const mastery = masteryForEntry(entry);
             const Card = revealed ? Pressable : View;
             return (
-              <Card key={entry.id} {...(revealed ? { enterIndex: position, onPress: () => setSelectedBugId(entry.id) } : {})} style={[styles.card, !revealed && styles.lockedCard, everHad && styles.everHadCard, isMythic && styles.mythicCard, { borderColor: revealed ? color : "#cbd8d1" }]}>
+              <Card key={entry.id} {...(revealed ? { enterIndex: position, onPress: () => setSelectedBugId(entry.id) } : {})} style={[styles.card, !revealed && styles.lockedCard, everHad && styles.everHadCard, isMythic && styles.mythicCard, { borderColor: revealed ? color : "rgba(255,255,255,0.18)" }]}>
                 <View style={styles.cardTop}>
                   <View style={[styles.numberPill, { backgroundColor: revealed ? color : "#87958e" }]}>
                     <Text style={styles.numberText}>{String(index + 1).padStart(2, "0")}</Text>
                   </View>
-                  {revealed ? <RarityStars rarity={entry.rarity} compact /> : <Text style={[styles.rarity, { color: "#87958e" }]}>???</Text>}
+                  {revealed ? <RarityStars rarity={entry.rarity} compact /> : <Text style={[styles.rarity, { color: "#cfe6d6" }]}>???</Text>}
                 </View>
                 <View style={[styles.bugWrap, !revealed && styles.lockedBugWrap, everHad && styles.everHadBugWrap, isMythic && styles.mythicBugWrap]}>
                   {revealed ? <BugArtImage bugId={entry.id} size={92} /> : <Text style={styles.lockedMark}>?</Text>}
@@ -979,7 +982,6 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
       </View>
 
       <Pressable style={[styles.squadFeatureCard, squadExpanded && styles.squadFeatureCardActive]} onPress={() => setSquadExpanded((current) => !current)}>
-        <Image source={activeBugSquadHeroImage} style={styles.squadFeatureImage} />
         <View style={styles.squadFeatureOverlay}>
           <View style={styles.squadFeatureCopy}>
             <Text style={styles.squadFeatureTitle}>{t("bugdex.activeSquad")}</Text>
@@ -994,7 +996,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
             const entry = activeSquadEntries[index];
             return (
               <View key={entry?.id ?? index} style={styles.activeJarMini}>
-                <BugJarArt bugId={entry?.id} rarity={entry?.rarity} size={74} unlocked={Boolean(entry)} />
+                <BugJarArt bugId={entry?.id} rarity={entry?.rarity} size={104} unlocked={Boolean(entry)} />
                 <Text style={styles.activeJarMiniName} numberOfLines={1}>
                   {entry ? bugDexEntryName(entry, t) : t("bugdex.squadEmptySlot")}
                 </Text>
@@ -1177,7 +1179,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
         )}
         {tradeOfferIds.length > 0 && tradeRequestIds.length > 0 && (
           <Pressable style={styles.tradeButton} disabled={tradeBusy === "send"} onPress={sendTradeRequest}>
-            <Text style={styles.tradeButtonText}>{tradeBusy === "send" ? "..." : t("bugdex.sendTrade")}</Text>
+            <BusyText busy={Boolean(tradeBusy === "send")} style={styles.tradeButtonText}>{t("bugdex.sendTrade")}</BusyText>
           </Pressable>
         )}
         {incomingTrades.map((trade) => (
@@ -1192,7 +1194,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
             </View>
             <View style={styles.tradeActions}>
               <Pressable style={styles.acceptButton} disabled={tradeBusy === trade.id} onPress={() => respondTrade(trade, true)}>
-                <Text style={styles.actionText}>{tradeBusy === trade.id ? "..." : t("bugdex.accept")}</Text>
+                <BusyText busy={Boolean(tradeBusy === trade.id)} style={styles.actionText}>{t("bugdex.accept")}</BusyText>
               </Pressable>
               <Pressable style={styles.rejectButton} disabled={tradeBusy === trade.id} onPress={() => respondTrade(trade, false)}>
                 <Text style={styles.actionText}>{t("bugdex.reject")}</Text>
@@ -1210,7 +1212,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
               {renderTradeBugSummary(tradeBugIds(trade, "request"), masteryMapForUser(trade.toUserId))}
             </View>
             <Pressable style={styles.cancelButton} disabled={tradeBusy === trade.id} onPress={() => cancelTrade(trade)}>
-              <Text style={styles.cancelButtonText}>{tradeBusy === trade.id ? "..." : t("bugdex.cancelTrade")}</Text>
+              <BusyText busy={Boolean(tradeBusy === trade.id)} style={styles.cancelButtonText}>{t("bugdex.cancelTrade")}</BusyText>
             </Pressable>
           </View>
         ))}
@@ -1265,7 +1267,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
           const routeUsedToday = upgradeRouteUsedToday(rarity);
           const canUpgrade = selectedBugIds.length === requiredDifferentCount && !routeUsedToday;
           return (
-            <View key={rarity} style={[styles.upgradeRow, ready && { borderColor: routeUsedToday ? "#c6d3cc" : rarityColors[targetRarity] }, routeUsedToday && styles.upgradeRowUsed]}>
+            <View key={rarity} style={[styles.upgradeRow, ready && { borderColor: routeUsedToday ? "rgba(255,255,255,0.18)" : rarityColors[targetRarity] }, routeUsedToday && styles.upgradeRowUsed]}>
               <View style={styles.upgradeTextBlock}>
                 <RarityUpgradeRoute label={`${rarityLabel(rarity, t)} -> ${rarityLabel(targetRarity, t)}`} rarity={rarity} targetRarity={targetRarity} />
                 <Text style={styles.upgradeMeta}>{routeUsedToday ? t("bugdex.routeUsed") : t("bugdex.availableDifferent", { count: items.length, required: requiredDifferentCount })}</Text>
@@ -1309,7 +1311,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
               </View>
               {ready ? (
                 <Pressable style={[styles.upgradeButton, { backgroundColor: canUpgrade ? rarityColors[targetRarity] : "#87958e" }]} disabled={!canUpgrade || upgradeBusy === rarity} onPress={() => upgradeDifferent(rarity, selectedBugIds)}>
-                  <Text style={styles.upgradeButtonText}>{upgradeBusy === rarity ? "..." : routeUsedToday ? t("common.tomorrow") : canUpgrade ? t("bugdex.upgradeAction") : t("bugdex.chooseThree", { required: requiredDifferentCount })}</Text>
+                  <BusyText busy={Boolean(upgradeBusy === rarity)} style={styles.upgradeButtonText}>{routeUsedToday ? t("common.tomorrow") : canUpgrade ? t("bugdex.upgradeAction") : t("bugdex.chooseThree", { required: requiredDifferentCount })}</BusyText>
                 </Pressable>
               ) : (
                 <Text style={styles.upgradeLocked}>{t("bugdex.notYet")}</Text>
@@ -1333,7 +1335,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                       <Text style={styles.sameUpgradeBugName} numberOfLines={1}>{bugName(item.bugId)}</Text>
                       <Text style={styles.sameUpgradeMeta}>{t("bugdex.combineCount", { count: requiredSameCount })} - x{spendableCountForItem(item)}</Text>
                     </View>
-                    <Text style={[styles.sameUpgradeCta, { color: rarityColors[targetRarity] }]}>{upgradeBusy === busyKey ? "..." : t("bugdex.upgradeAction")}</Text>
+                    <BusyText busy={Boolean(upgradeBusy === busyKey)} style={[styles.sameUpgradeCta, { color: rarityColors[targetRarity] }]}>{t("bugdex.upgradeAction")}</BusyText>
                   </Pressable>
                 );
               })}
@@ -1355,7 +1357,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
           {userTiers.map((item) => {
             const current = item.title === tier.title;
             return (
-              <View key={item.title} style={[styles.tierCard, { backgroundColor: item.frameBackground, borderColor: item.frameColor }, current && styles.tierCardCurrent]}>
+              <View key={item.title} style={[styles.tierCard, { backgroundColor: "rgba(9,38,27,0.9)", borderColor: item.frameColor }, current && styles.tierCardCurrent]}>
                 <View style={[styles.tierGlow, { backgroundColor: item.frameAccent }]} />
                 <View style={[styles.tierImageWrap, { backgroundColor: `${item.frameAccent}66`, borderColor: item.frameColor }]}>
                   <View style={[styles.tierCornerBadge, { backgroundColor: item.frameAccent, borderColor: item.frameColor }]}>
@@ -1368,10 +1370,10 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
                     <Text style={[styles.tierStar, { color: item.frameColor }]}>★</Text>
                   </View>
                 </View>
-                <Text style={[styles.tierTitle, { color: item.color }]} numberOfLines={1}>{tr(item.title)}</Text>
+                <Text style={[styles.tierTitle, { color: item.frameAccent }]} numberOfLines={1}>{tr(item.title)}</Text>
                 <Text style={styles.tierMeta}>{item.minPoints}+ {t("common.pointsShort")}</Text>
                 <Text style={styles.tierDescription} numberOfLines={2}>{tr(item.description)}</Text>
-                <Text style={[styles.tierReward, { color: item.frameColor }]} numberOfLines={1}>{tr(item.rewardText)}</Text>
+                <Text style={[styles.tierReward, { color: item.frameAccent }]} numberOfLines={1}>{tr(item.rewardText)}</Text>
                 {current && <Text style={styles.tierCurrentPill}>{t("bugdex.current")}</Text>}
               </View>
             );
@@ -1432,13 +1434,14 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
             <ScrollView showsVerticalScrollIndicator={false}>
               <View style={styles.modalHeaderRow}>
                 <View style={[styles.modalBugArt, { borderColor: color }]}>
+                  <View style={styles.modalStage}><StagePicture /></View>
                   {entry.rarity === "Mythisch" ? (
                     <>
-                      <MythicRarityFrame size={136} style={styles.modalMythicFrame} />
-                      <Bug3D bugId={entry.id} size={116} />
+                      <MythicRarityFrame size={226} style={styles.modalMythicFrame} />
+                      <Bug3D bugId={entry.id} size={186} />
                     </>
                   ) : (
-                    <Bug3D bugId={entry.id} size={124} />
+                    <Bug3D bugId={entry.id} size={200} />
                   )}
                   {["Episch", "Legendarisch", "Mythisch"].includes(entry.rarity) && <Gleam />}
                 </View>
@@ -1521,7 +1524,7 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
 
               <View style={styles.modalSection}>
                 <Text style={styles.modalSectionTitle}>{t("bugdex.mastery.sources")}</Text>
-                <Text style={styles.modalMuted}>{sources.length ? sources.join(" + ") : t("bugdex.mastery.noSources")}</Text>
+                <Text style={styles.modalMuted}>{sources.length ? [...new Set(sources.map((source) => t(`bugdex.source.${bugSourceGroup(source)}`)))].join(" + ") : t("bugdex.mastery.noSources")}</Text>
               </View>
 
               <Pressable style={styles.modalCloseButton} onPress={() => setSelectedBugId("")}>
@@ -1535,15 +1538,31 @@ export function BugDexScreen({ openTradeRequest = 0, onUserUpdated, user, onBack
   }
 }
 
+/** Many technical sources, a few words the player knows. */
+function bugSourceGroup(source: string): string {
+  if (/mission/.test(source)) return "mission";
+  if (/^solo/.test(source)) return "solo";
+  if (/duel|season|arcade/.test(source)) return "duel";
+  if (/login/.test(source)) return "daily";
+  if (/rank/.test(source)) return "rank";
+  if (/combine|upgrade/.test(source)) return "combine";
+  if (/trade/.test(source)) return "trade";
+  if (/scan/.test(source)) return "scan";
+  if (/radar|movement/.test(source)) return "movement";
+  if (/buddy/.test(source)) return "buddy";
+  if (/splat|foreground|catch/.test(source)) return "catch";
+  return "report";
+}
+
 const styles = StyleSheet.create({
   content: {
     paddingBottom: 120
   },
   header: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 12,
@@ -1551,9 +1570,9 @@ const styles = StyleSheet.create({
     padding: 14
   },
   squadFeatureCard: {
-    backgroundColor: "#102018",
-    borderColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     overflow: "hidden"
@@ -1561,20 +1580,15 @@ const styles = StyleSheet.create({
   squadFeatureCardActive: {
     borderColor: "#69c88d"
   },
-  squadFeatureImage: {
-    backgroundColor: "#102018",
-    height: 152,
-    width: "100%"
-  },
   squadFeatureOverlay: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.78)",
+    backgroundColor: "transparent",
     flexDirection: "row",
     gap: 10,
     justifyContent: "space-between",
     left: 0,
     padding: 12,
-    position: "absolute",
+    position: "relative",
     right: 0,
     top: 0
   },
@@ -1587,27 +1601,27 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   squadFeatureMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 2
   },
   squadFeatureAction: {
-    backgroundColor: "#69c88d",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   squadFeatureActionText: {
-    color: "#102018",
-    fontSize: 12,
+    color: "#3b2300",
+    fontSize: 14,
     fontWeight: "900"
   },
   workshopFeatureCard: {
     alignItems: "center",
-    backgroundColor: "#fff8e8",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,77,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -1616,12 +1630,12 @@ const styles = StyleSheet.create({
     padding: 10
   },
   workshopFeatureCardActive: {
-    backgroundColor: "#fff3cf",
+    backgroundColor: "rgba(59,79,41,0.94)",
     borderColor: "#b88a1d"
   },
   workshopFeatureImage: {
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     height: 76,
     width: 92
   },
@@ -1630,12 +1644,12 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   workshopFeatureTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
   workshopFeatureMeta: {
-    color: "#6d5a24",
+    color: "#ecd8a2",
     fontSize: 11,
     fontWeight: "900",
     lineHeight: 15,
@@ -1643,22 +1657,22 @@ const styles = StyleSheet.create({
   },
   workshopFeatureAction: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   workshopFeatureActionText: {
-    color: "#ffffff",
+    color: "#3b2300",
     fontSize: 11,
     fontWeight: "900"
   },
   activeJarPreview: {
     alignItems: "center",
-    backgroundColor: "#edf7f5",
-    borderTopColor: "#a7d2ca",
-    borderTopWidth: 1,
+    backgroundColor: "transparent",
+    borderTopColor: "rgba(255,255,255,0.18)",
+    borderTopWidth: 0,
     flexDirection: "row",
     gap: 10,
     justifyContent: "center",
@@ -1671,7 +1685,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   activeJarMiniName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 4,
@@ -1680,9 +1694,9 @@ const styles = StyleSheet.create({
   },
   preview: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -1693,8 +1707,8 @@ const styles = StyleSheet.create({
   },
   previewTile: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     height: 68,
     justifyContent: "center",
     width: 68
@@ -1706,7 +1720,7 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   headerMeta: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -1724,32 +1738,32 @@ const styles = StyleSheet.create({
   },
   headerEmptyIcon: {
     alignItems: "center",
-    backgroundColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: 18,
     height: 74,
     justifyContent: "center",
     width: 74
   },
   headerEmptyText: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 38,
     fontWeight: "900"
   },
   progressTrack: {
-    backgroundColor: "#dbe8de",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     height: 12,
     marginBottom: 12,
     overflow: "hidden"
   },
   progressFill: {
-    backgroundColor: "#15724f",
+    backgroundColor: "#128255",
     height: "100%"
   },
   tierPanel: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     display: "none",
     marginBottom: 12,
@@ -1762,12 +1776,12 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   tierPanelTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900"
   },
   tierPanelMeta: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -1777,8 +1791,8 @@ const styles = StyleSheet.create({
     gap: 10
   },
   tierCard: {
-    backgroundColor: "#f7faf6",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     borderWidth: 3,
     minHeight: 226,
     overflow: "visible",
@@ -1786,8 +1800,8 @@ const styles = StyleSheet.create({
     width: "48%"
   },
   tierCardCurrent: {
-    backgroundColor: "#fff9df",
-    shadowColor: "#102018",
+    backgroundColor: "rgba(59,81,41,0.94)",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.14,
     shadowRadius: 5
@@ -1795,7 +1809,7 @@ const styles = StyleSheet.create({
   tierImageWrap: {
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 18,
     minHeight: 98,
     justifyContent: "center",
     marginBottom: 14,
@@ -1811,7 +1825,7 @@ const styles = StyleSheet.create({
   },
   tierCornerBadge: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
@@ -1837,7 +1851,7 @@ const styles = StyleSheet.create({
   },
   tierMedal: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 2,
     bottom: -12,
     height: 30,
@@ -1856,13 +1870,13 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   tierMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 2
   },
   tierDescription: {
-    color: "#6d7b73",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "800",
     lineHeight: 14,
@@ -1875,8 +1889,8 @@ const styles = StyleSheet.create({
   },
   tierCurrentPill: {
     alignSelf: "flex-start",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
@@ -1891,28 +1905,28 @@ const styles = StyleSheet.create({
   },
   summaryTile: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     padding: 10
   },
   summaryValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 20,
     fontWeight: "900"
   },
   summaryLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
   squadDropdown: {
     alignItems: "center",
-    backgroundColor: "#f7fbf7",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1924,7 +1938,7 @@ const styles = StyleSheet.create({
     borderColor: "#69c88d"
   },
   squadDropdownTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
@@ -1932,18 +1946,18 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   squadDropdownMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   squadDropdownMetaActive: {
-    color: "#dce9df"
+    color: "#dff0d8"
   },
   squadPanel: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
@@ -1961,7 +1975,7 @@ const styles = StyleSheet.create({
   squadBugJarLid: {
     backgroundColor: "#6d5441",
     borderColor: "#3e2e24",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     height: 13,
     marginBottom: -4,
@@ -1969,7 +1983,7 @@ const styles = StyleSheet.create({
     zIndex: 2
   },
   squadJarShine: {
-    backgroundColor: "rgba(255,255,255,0.46)",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderRadius: 999,
     height: 76,
     left: 10,
@@ -1980,9 +1994,9 @@ const styles = StyleSheet.create({
   },
   squadJarSlot: {
     alignItems: "center",
-    backgroundColor: "#edf7f5",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 142,
     padding: 8,
@@ -2005,14 +2019,14 @@ const styles = StyleSheet.create({
     zIndex: 2
   },
   squadSlotName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 4,
     textAlign: "center"
   },
   squadSlotBonus: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2,
@@ -2020,9 +2034,9 @@ const styles = StyleSheet.create({
   },
   squadMasteryBadge: {
     alignSelf: "stretch",
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 4,
     marginTop: 6,
@@ -2035,7 +2049,7 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   squadMasteryPill: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     color: "#ffffff",
     flexShrink: 0,
@@ -2046,19 +2060,19 @@ const styles = StyleSheet.create({
     paddingVertical: 2
   },
   squadMasteryRolePill: {
-    backgroundColor: "#e7f2eb",
-    color: "#15724f",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    color: "#94fad1",
     flexShrink: 1,
     maxWidth: 58
   },
   squadMasteryMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     textAlign: "center"
   },
   squadMasteryTrack: {
-    backgroundColor: "#dbe8de",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
     height: 4,
     overflow: "hidden"
@@ -2069,29 +2083,29 @@ const styles = StyleSheet.create({
   squadRoleBadge: {
     alignItems: "center",
     alignSelf: "stretch",
-    backgroundColor: "#e2efe7",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderColor: "#9db6a8",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 5,
     paddingHorizontal: 4,
     paddingVertical: 3
   },
   squadRoleLabel: {
-    color: "#183326",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     textAlign: "center"
   },
   squadRoleValue: {
-    color: "#2e6b4d",
+    color: "#a8e6c7",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 1,
     textAlign: "center"
   },
   squadRoleDescription: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "800",
     lineHeight: 11,
@@ -2099,14 +2113,14 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   squadEmptyMark: {
-    color: "#87958e",
+    color: "#cfe6d6",
     fontSize: 28,
     fontWeight: "900",
     marginTop: 12
   },
   squadBonusList: {
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     gap: 7,
     marginBottom: 10,
     padding: 8
@@ -2115,21 +2129,21 @@ const styles = StyleSheet.create({
     gap: 2
   },
   squadBonusText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "800"
   },
   squadBonusDescription: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "700",
     lineHeight: 15
   },
   tradeDropdown: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2137,11 +2151,11 @@ const styles = StyleSheet.create({
     padding: 12
   },
   tradeDropdownActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   tradeDropdownTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
@@ -2149,18 +2163,18 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   tradeDropdownMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   tradeDropdownMetaActive: {
-    color: "#dce9df"
+    color: "#dff0d8"
   },
   tradePanel: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
@@ -2172,12 +2186,12 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   tradeTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900"
   },
   tradeMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2185,7 +2199,7 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   tradeLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 6
@@ -2195,11 +2209,11 @@ const styles = StyleSheet.create({
     marginBottom: 8
   },
   tradeSearchInput: {
-    backgroundColor: "#ffffff",
-    borderColor: "#c6d3cc",
-    borderRadius: 10,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "800",
     paddingHorizontal: 10,
@@ -2212,7 +2226,7 @@ const styles = StyleSheet.create({
   },
   tradeRarityFilterButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
     borderWidth: 2,
     justifyContent: "center",
@@ -2222,12 +2236,12 @@ const styles = StyleSheet.create({
     paddingVertical: 6
   },
   tradeRarityFilterButtonActive: {
-    backgroundColor: "#102018"
+    backgroundColor: "#ffc93a"
   },
   tradeRoleFilterButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: "center",
@@ -2236,7 +2250,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6
   },
   tradeRoleFilterText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900"
   },
@@ -2252,22 +2266,22 @@ const styles = StyleSheet.create({
     gap: 7
   },
   tradeChip: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   tradeChipActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   tradeBugChip: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 112,
     paddingHorizontal: 8,
@@ -2276,9 +2290,9 @@ const styles = StyleSheet.create({
   },
   squadBugChip: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 118,
     paddingHorizontal: 8,
@@ -2292,14 +2306,14 @@ const styles = StyleSheet.create({
     position: "relative"
   },
   activeSquadLockedChip: {
-    backgroundColor: "#f6fbf8",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,208,80,0.6)",
     opacity: 1
   },
   activeSquadLockBadge: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 1,
     minWidth: 28,
@@ -2315,10 +2329,10 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   activeSquadLockedText: {
-    borderColor: "#d7bd57",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 1,
-    color: "#5c480a",
+    color: "#fce291",
     fontSize: 8,
     fontWeight: "900",
     marginTop: 3,
@@ -2335,7 +2349,7 @@ const styles = StyleSheet.create({
     opacity: 0.45
   },
   squadBugChipText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 4,
@@ -2346,16 +2360,16 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   squadBugChipMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 4,
     textAlign: "center"
   },
   squadChipMastery: {
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 5,
     paddingHorizontal: 6,
@@ -2363,17 +2377,17 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   squadChipMasteryActive: {
-    backgroundColor: "#234435",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderColor: "#69c88d"
   },
   squadChipMasteryLevel: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     textAlign: "center"
   },
   squadChipTrack: {
-    backgroundColor: "#dbe8de",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
     height: 4,
     marginTop: 4,
@@ -2383,16 +2397,16 @@ const styles = StyleSheet.create({
     height: "100%"
   },
   squadBugChipAttack: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     textAlign: "center"
   },
   squadAttackBadge: {
     alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 4,
@@ -2402,7 +2416,7 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   squadAttackBadgeActive: {
-    backgroundColor: "#234435",
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderColor: "#69c88d"
   },
   squadAttackIcon: {
@@ -2410,7 +2424,7 @@ const styles = StyleSheet.create({
     width: 18
   },
   tradeChipText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 4,
@@ -2421,19 +2435,19 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   tradeChipMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2
   },
   tradeCopyMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     marginTop: 2
   },
   bugBuffMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     lineHeight: 11,
@@ -2442,11 +2456,11 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   tradeNeedPill: {
-    backgroundColor: "#fff4c7",
-    borderColor: "#d7bd57",
+    backgroundColor: "rgba(59,81,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
     borderRadius: 999,
     borderWidth: 1,
-    color: "#5c480a",
+    color: "#fce291",
     fontSize: 9,
     fontWeight: "900",
     marginTop: 4,
@@ -2456,8 +2470,8 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   tradeNeedPillActive: {
-    backgroundColor: "#d7bd57",
-    color: "#102018"
+    backgroundColor: "#f5c542",
+    color: "#ffffff"
   },
   tradeRarityPill: {
     borderRadius: 999,
@@ -2501,8 +2515,8 @@ const styles = StyleSheet.create({
   },
   tradeButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     marginBottom: 10,
     paddingVertical: 10
   },
@@ -2512,32 +2526,32 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   tradeRequest: {
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     marginTop: 8,
     padding: 10
   },
   tradeRequestTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   tradeRequestText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   tradeMasteryText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 1
   },
   tradeSummaryItem: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#e0ebe4",
-    borderRadius: 7,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 12,
     borderWidth: 1,
     marginTop: 5,
     paddingHorizontal: 7,
@@ -2547,15 +2561,15 @@ const styles = StyleSheet.create({
     gap: 2
   },
   tradeSwapBox: {
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 8,
     padding: 9
   },
   tradeSwapLabel: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 10,
     fontWeight: "900",
     letterSpacing: 0,
@@ -2566,15 +2580,15 @@ const styles = StyleSheet.create({
     marginTop: 12
   },
   tradeHistoryTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900",
     marginBottom: 4
   },
   tradeHistoryItem: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 6,
     padding: 9
@@ -2586,15 +2600,15 @@ const styles = StyleSheet.create({
     marginBottom: 4
   },
   tradeHistoryName: {
-    color: "#102018",
+    color: "#ffffff",
     flex: 1,
     fontSize: 13,
     fontWeight: "900"
   },
   tradeStatusPill: {
-    backgroundColor: "#e3eddf",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     overflow: "hidden",
@@ -2608,23 +2622,23 @@ const styles = StyleSheet.create({
   },
   acceptButton: {
     alignItems: "center",
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     flex: 1,
     paddingVertical: 8
   },
   rejectButton: {
     alignItems: "center",
-    backgroundColor: "#b83227",
-    borderRadius: 8,
+    backgroundColor: "#d9483a",
+    borderRadius: 18,
     flex: 1,
     paddingVertical: 8
   },
   cancelButton: {
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#b83227",
-    borderRadius: 8,
+    backgroundColor: "#d9483a",
+    borderRadius: 18,
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 8
@@ -2640,16 +2654,16 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   tradeEmpty: {
-    color: "#6d7b73",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800"
   },
   tradeHint: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
@@ -2657,11 +2671,11 @@ const styles = StyleSheet.create({
     padding: 9
   },
   tradeWarning: {
-    backgroundColor: "#fff8e8",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(59,77,41,0.94)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#8a271c",
+    color: "#f4a299",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 10,
@@ -2674,16 +2688,16 @@ const styles = StyleSheet.create({
   },
   characterCard: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 104,
     padding: 8,
     width: 92
   },
   characterName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 6,
@@ -2691,18 +2705,18 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   upgradePanel: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
   },
   upgradeRow: {
     alignItems: "center",
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -2721,21 +2735,21 @@ const styles = StyleSheet.create({
     gap: 8
   },
   rarityUpgradeArrow: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 16,
     fontWeight: "900"
   },
   upgradeMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 15,
     marginTop: 3
   },
   sameUpgradeSection: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 12,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 12,
     padding: 10
@@ -2745,18 +2759,18 @@ const styles = StyleSheet.create({
     marginBottom: 2
   },
   sameUpgradeSectionTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   sameUpgradeSectionMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 15
   },
   sameUpgradeEmpty: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 8
@@ -2766,15 +2780,15 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   sameUpgradeTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   sameUpgradeButton: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
@@ -2784,12 +2798,12 @@ const styles = StyleSheet.create({
     flex: 1
   },
   sameUpgradeBugName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
   sameUpgradeMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2
@@ -2806,9 +2820,9 @@ const styles = StyleSheet.create({
   },
   upgradeChoice: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 104,
     paddingHorizontal: 7,
@@ -2819,7 +2833,7 @@ const styles = StyleSheet.create({
     opacity: 0.42
   },
   upgradeChoiceText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 4,
@@ -2827,7 +2841,7 @@ const styles = StyleSheet.create({
     width: "100%"
   },
   upgradeChoiceCount: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2
@@ -2837,7 +2851,7 @@ const styles = StyleSheet.create({
   },
   upgradeButton: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     minWidth: 78,
     paddingHorizontal: 12,
     paddingVertical: 10
@@ -2848,15 +2862,15 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   upgradeLocked: {
-    color: "#87958e",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
   dexToolbar: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2864,26 +2878,26 @@ const styles = StyleSheet.create({
     padding: 12
   },
   dexToolbarTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900"
   },
   dexToolbarMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   rarityFilterCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
   },
   rarityFilterTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900",
     marginBottom: 8
@@ -2895,8 +2909,8 @@ const styles = StyleSheet.create({
   },
   rarityFilterChip: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: "center",
@@ -2909,11 +2923,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9
   },
   rarityFilterChipActive: {
-    backgroundColor: "#102018",
-    borderColor: "#102018"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,255,255,0.18)"
   },
   rarityFilterChipText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2921,9 +2935,9 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   setCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
@@ -2938,23 +2952,23 @@ const styles = StyleSheet.create({
     flex: 1
   },
   setLabel: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 17,
     fontWeight: "900"
   },
   setMeta: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 3
   },
   setChevron: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900"
   },
   setDescription: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "700",
     lineHeight: 17,
@@ -2967,19 +2981,19 @@ const styles = StyleSheet.create({
     marginTop: 12
   },
   setOption: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   setOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   setOptionText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -2988,17 +3002,17 @@ const styles = StyleSheet.create({
   },
   lockedToggle: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 42,
     justifyContent: "center",
     width: 46
   },
   lockedToggleActive: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "#ffc93a",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   visibilityIcon: {
     alignItems: "center",
@@ -3008,7 +3022,7 @@ const styles = StyleSheet.create({
   },
   visibilityEye: {
     alignItems: "center",
-    borderColor: "#102018",
+    borderColor: "rgba(255,255,255,0.18)",
     borderRadius: 999,
     borderWidth: 2,
     height: 15,
@@ -3017,19 +3031,19 @@ const styles = StyleSheet.create({
     width: 18
   },
   visibilityEyeActive: {
-    borderColor: "#ffffff"
+    borderColor: "rgba(255,255,255,0.18)"
   },
   visibilityPupil: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     height: 6,
     width: 6
   },
   visibilityPupilActive: {
-    backgroundColor: "#ffffff"
+    backgroundColor: "rgba(13,48,34,0.92)"
   },
   visibilitySlash: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
     height: 3,
     position: "absolute",
@@ -3037,7 +3051,7 @@ const styles = StyleSheet.create({
     width: 30
   },
   lockedToggleText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -3050,23 +3064,23 @@ const styles = StyleSheet.create({
     gap: 10
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 218,
     padding: 10,
     width: "48%"
   },
   lockedCard: {
-    backgroundColor: "#f3f7f2"
+    backgroundColor: "rgba(255,255,255,0.12)"
   },
   everHadCard: {
-    backgroundColor: "#eef4ef",
+    backgroundColor: "rgba(255,255,255,0.12)",
     opacity: 0.78
   },
   mythicCard: {
-    backgroundColor: "#fbf5ff",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderWidth: 2,
     shadowColor: "#7c3aed",
     shadowOffset: { height: 4, width: 0 },
@@ -3081,7 +3095,7 @@ const styles = StyleSheet.create({
   },
   numberPill: {
     backgroundColor: "#87958e",
-    borderRadius: 8,
+    borderRadius: 18,
     paddingHorizontal: 8,
     paddingVertical: 4
   },
@@ -3116,7 +3130,7 @@ const styles = StyleSheet.create({
     opacity: 0.55
   },
   lockedMark: {
-    color: "#87958e",
+    color: "#cfe6d6",
     fontSize: 44,
     fontWeight: "900"
   },
@@ -3126,17 +3140,17 @@ const styles = StyleSheet.create({
     gap: 6
   },
   name: {
-    color: "#102018",
+    color: "#ffffff",
     flex: 1,
     fontSize: 15,
     fontWeight: "900"
   },
   lockedName: {
-    color: "#53645d"
+    color: "#cfe6d6"
   },
   countPill: {
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
@@ -3144,13 +3158,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3
   },
   title: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 2
   },
   note: {
-    color: "#6d7b73",
+    color: "#cfe6d6",
     fontSize: 11,
     lineHeight: 15,
     marginTop: 7
@@ -3165,7 +3179,7 @@ const styles = StyleSheet.create({
     gap: 5
   },
   masteryMiniPill: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     color: "#ffffff",
     fontSize: 9,
@@ -3175,16 +3189,16 @@ const styles = StyleSheet.create({
     paddingVertical: 3
   },
   masteryRolePill: {
-    backgroundColor: "#e7f2eb",
-    color: "#15724f"
+    backgroundColor: "rgba(255,255,255,0.12)",
+    color: "#94fad1"
   },
   masteryCardMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900"
   },
   masteryCardTrack: {
-    backgroundColor: "#dbe8de",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
     height: 5,
     overflow: "hidden"
@@ -3193,70 +3207,79 @@ const styles = StyleSheet.create({
     height: "100%"
   },
   modalBackdrop: {
-    backgroundColor: "rgba(16,32,24,0.58)",
+    backgroundColor: "rgba(20,51,42,0.58)",
     flex: 1,
     justifyContent: "flex-end"
   },
   masteryModal: {
-    backgroundColor: "#fdfefb",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     maxHeight: "92%",
     padding: 18
   },
   modalHeaderRow: {
-    flexDirection: "row",
+    flexDirection: "column",
     gap: 14,
     marginBottom: 16
   },
   modalBugArt: {
+    overflow: "hidden",
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 26,
     borderWidth: 2,
-    height: 148,
+    height: 250,
     justifyContent: "center",
-    width: 148
+    width: "100%"
   },
   modalMythicFrame: {
-    top: 0
+    top: 12
+  },
+  modalStage: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 24,
+    overflow: "hidden"
   },
   modalTitleBlock: {
-    flex: 1,
+    alignItems: "center",
+    flex: undefined,
     justifyContent: "center"
   },
   modalName: {
-    color: "#102018",
-    fontSize: 24,
+    textAlign: "center",
+    color: "#ffffff",
+    fontSize: 32,
     fontWeight: "900",
-    lineHeight: 28
+    lineHeight: 38
   },
   modalSubtitle: {
-    color: "#52665d",
-    fontSize: 13,
+    color: "#cfe6d6",
+    fontSize: 16,
     fontWeight: "900",
     marginTop: 4
   },
   modalChipRow: {
+    justifyContent: "center",
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 6,
     marginTop: 10
   },
   modalChip: {
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(255,255,255,0.16)",
     borderRadius: 999,
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 13,
     fontWeight: "900",
     overflow: "hidden",
     paddingHorizontal: 8,
     paddingVertical: 4
   },
   masteryProgressPanel: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginBottom: 12,
     padding: 12
@@ -3267,17 +3290,17 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   masteryLevel: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900"
   },
   masteryXp: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900"
   },
   masteryTrack: {
-    backgroundColor: "#d7e1d9",
+    backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 999,
     height: 10,
     marginTop: 10,
@@ -3288,7 +3311,7 @@ const styles = StyleSheet.create({
     height: "100%"
   },
   masteryNext: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 8
@@ -3297,25 +3320,25 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   modalSectionTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900",
     marginBottom: 8
   },
   masteryExplainPanel: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 10
   },
   masteryExplainRole: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
   masteryExplainText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 17,
@@ -3326,20 +3349,20 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   masteryFocusCard: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   masteryFocusCardNext: {
-    backgroundColor: "#ffffff",
-    borderColor: "#d7e1d9",
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
     opacity: 0.78
   },
   masteryFocusLabel: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 10,
     fontWeight: "900",
     marginBottom: 4,
@@ -3347,7 +3370,7 @@ const styles = StyleSheet.create({
   },
   masteryMaxPill: {
     alignSelf: "flex-start",
-    backgroundColor: "#102018",
+    backgroundColor: "rgba(13,48,34,0.92)",
     borderRadius: 999,
     color: "#ffffff",
     fontSize: 10,
@@ -3362,9 +3385,9 @@ const styles = StyleSheet.create({
     gap: 7
   },
   skillPill: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexGrow: 1,
     flexShrink: 1,
@@ -3383,15 +3406,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between"
   },
   skillName: {
-    color: "#102018",
+    color: "#ffffff",
     flex: 1,
     fontSize: 12,
     fontWeight: "900"
   },
   skillLevel: {
-    backgroundColor: "#d7bd57",
+    backgroundColor: "#f5c542",
     borderRadius: 999,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 9,
     fontWeight: "900",
     overflow: "hidden",
@@ -3399,13 +3422,13 @@ const styles = StyleSheet.create({
     paddingVertical: 2
   },
   skillMeta: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "800",
     marginTop: 2
   },
   skillDescription: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "700",
     lineHeight: 15,
@@ -3418,36 +3441,36 @@ const styles = StyleSheet.create({
   },
   modalStat: {
     alignItems: "center",
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     padding: 10
   },
   modalStatValue: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "900",
     textAlign: "center"
   },
   modalStatLabel: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 2,
     textAlign: "center"
   },
   modalMuted: {
-    color: "#52665d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16
   },
   modalCloseButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     marginTop: 4,
     paddingVertical: 12
   },
@@ -3457,28 +3480,28 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   lockedText: {
-    color: "#87958e"
+    color: "#cfe6d6"
   },
   everHadText: {
-    color: "#64746c"
+    color: "#cfe6d6"
   },
   emptyDexCard: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     padding: 18,
     width: "100%"
   },
   emptyDexTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 17,
     fontWeight: "900",
     marginTop: 8
   },
   emptyDexText: {
-    color: "#52665d",
+    color: "#cfe6d6",
     flex: 1,
     fontSize: 12,
     fontWeight: "800",
@@ -3487,8 +3510,8 @@ const styles = StyleSheet.create({
   },
   combineButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     marginTop: 8,
     paddingVertical: 8
   },

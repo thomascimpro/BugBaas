@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Modal, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "../components/AppText";
+import { BugLoader, BusyDots, BusyText, SkeletonList } from "../components/loading";
 import { MotionPressable as Pressable, PopIn, Stagger } from "../components/motion";
 import { CharacterAvatarImage } from "../components/CharacterAvatarImage";
 import { BugArtImage } from "../components/BugArtImage";
@@ -393,10 +395,10 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
               <Text style={styles.inviteModalBody}>{t("profile.organizationInvitePopupBody", { name: pendingInvite.invitedByName })}</Text>
               <View style={styles.inviteModalActions}>
                 <Pressable style={[styles.smallDangerButton, styles.inviteModalButton]} disabled={Boolean(inviteBusy)} onPress={() => declineInvite(pendingInvite)}>
-                  <Text style={styles.smallDangerText}>{inviteBusy === pendingInvite.id ? "..." : t("profile.organizationDecline")}</Text>
+                  <BusyText busy={Boolean(inviteBusy === pendingInvite.id)} style={styles.smallDangerText}>{t("profile.organizationDecline")}</BusyText>
                 </Pressable>
                 <Pressable style={[styles.smallActionButton, styles.inviteModalButton]} disabled={Boolean(inviteBusy)} onPress={() => acceptInvite(pendingInvite)}>
-                  <Text style={styles.smallActionText}>{inviteBusy === pendingInvite.id ? "..." : t("profile.organizationAccept")}</Text>
+                  <BusyText busy={Boolean(inviteBusy === pendingInvite.id)} style={styles.smallActionText}>{t("profile.organizationAccept")}</BusyText>
                 </Pressable>
               </View>
             </PopIn>
@@ -459,7 +461,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
             </View>
             </>
           )}
-          {organizationLoading && <ActivityIndicator color="#15724f" />}
+          {organizationLoading && <BugLoader />}
           {incomingInvites.length > 0 && (
             <View style={styles.organizationSection}>
               <Text style={styles.organizationSectionTitle}>{t("profile.organizationIncoming")}</Text>
@@ -470,10 +472,10 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                     <Text style={styles.organizationListMeta} numberOfLines={1}>{t("profile.organizationInvitedBy", { name: invite.invitedByName })}</Text>
                   </View>
                   <Pressable style={styles.smallDangerButton} disabled={Boolean(inviteBusy)} onPress={() => declineInvite(invite)}>
-                    <Text style={styles.smallDangerText}>{inviteBusy === invite.id ? "..." : t("profile.organizationDecline")}</Text>
+                    <BusyText busy={Boolean(inviteBusy === invite.id)} style={styles.smallDangerText}>{t("profile.organizationDecline")}</BusyText>
                   </Pressable>
                   <Pressable style={styles.smallActionButton} disabled={Boolean(inviteBusy)} onPress={() => acceptInvite(invite)}>
-                    <Text style={styles.smallActionText}>{inviteBusy === invite.id ? "..." : t("profile.organizationAccept")}</Text>
+                    <BusyText busy={Boolean(inviteBusy === invite.id)} style={styles.smallActionText}>{t("profile.organizationAccept")}</BusyText>
                   </Pressable>
                 </View>
               ))}
@@ -491,7 +493,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                 onChangeText={setOrganizationName}
               />
               <Pressable style={[sharedStyles.button, organizationBusy && styles.disabledButton]} disabled={organizationBusy} onPress={submitOrganization}>
-                {organizationBusy ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("profile.createOrganization")}</Text>}
+                {organizationBusy ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("profile.createOrganization")}</Text>}
               </Pressable>
             </View>
           )}
@@ -515,14 +517,14 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                       disabled={Boolean(organizationActionBusy)}
                       onPress={submitOrganizationRename}
                     >
-                      <Text style={styles.smallActionText}>{organizationActionBusy === "rename" ? "..." : t("profile.organizationRename")}</Text>
+                      <BusyText busy={Boolean(organizationActionBusy === "rename")} style={styles.smallActionText}>{t("profile.organizationRename")}</BusyText>
                     </Pressable>
                     <Pressable
                       style={[styles.smallDangerButton, styles.organizationActionButton, organizationActionBusy === "delete" && styles.disabledButton]}
                       disabled={Boolean(organizationActionBusy)}
                       onPress={confirmDeleteOrganization}
                     >
-                      <Text style={styles.smallDangerText}>{organizationActionBusy === "delete" ? "..." : t("profile.organizationDelete")}</Text>
+                      <BusyText busy={Boolean(organizationActionBusy === "delete")} style={styles.smallDangerText}>{t("profile.organizationDelete")}</BusyText>
                     </Pressable>
                   </View>
                 </View>
@@ -563,7 +565,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                           </View>
                         )}
                         <Pressable style={[sharedStyles.button, (inviteBusy === "invite" || !selectedInviteUser) && styles.disabledButton]} disabled={Boolean(inviteBusy) || !selectedInviteUser} onPress={submitInvite}>
-                          {inviteBusy === "invite" ? <ActivityIndicator color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("profile.organizationAddMember")}</Text>}
+                          {inviteBusy === "invite" ? <BusyDots color="#ffffff" /> : <Text style={sharedStyles.buttonText}>{t("profile.organizationAddMember")}</Text>}
                         </Pressable>
                       </View>
                     )}
@@ -578,7 +580,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                             </View>
                             {canManageOrganization && (
                               <Pressable style={styles.smallDangerButton} disabled={Boolean(inviteBusy)} onPress={() => cancelInvite(invite)}>
-                                <Text style={styles.smallDangerText}>{inviteBusy === invite.id ? "..." : t("common.cancel")}</Text>
+                                <BusyText busy={Boolean(inviteBusy === invite.id)} style={styles.smallDangerText}>{t("common.cancel")}</BusyText>
                               </Pressable>
                             )}
                           </View>
@@ -595,7 +597,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                     </View>
                     {canManageOrganization && member.uid !== organizationUser.uid && (
                       <Pressable style={styles.smallDangerButton} disabled={Boolean(inviteBusy)} onPress={() => removeMember(member)}>
-                        <Text style={styles.smallDangerText}>{inviteBusy === member.uid ? "..." : t("profile.organizationRemove")}</Text>
+                        <BusyText busy={Boolean(inviteBusy === member.uid)} style={styles.smallDangerText}>{t("profile.organizationRemove")}</BusyText>
                       </Pressable>
                     )}
                   </View>
@@ -692,7 +694,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                   return (
                     <Pressable
                       key={option.id}
-                      style={[styles.characterOption, !unlocked && styles.characterOptionLocked, selected && { borderColor: option.accent, backgroundColor: "#fff9df" }]}
+                      style={[styles.characterOption, !unlocked && styles.characterOptionLocked, selected && { borderColor: option.accent, backgroundColor: "rgba(59,81,41,0.94)" }]}
                       disabled={Boolean(characterBusy) || !unlocked}
                       onPress={async () => {
                         setCharacterBusy(option.id);
@@ -704,7 +706,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
                       }}
                     >
                       <CharacterAvatarImage characterId={option.id} selected={selected} size={66} />
-                      <Text style={styles.characterName} numberOfLines={2}>{characterBusy === option.id ? "..." : option.label}</Text>
+                      <BusyText busy={Boolean(characterBusy === option.id)} style={styles.characterName}>{option.label}</BusyText>
                       {!unlocked && <Text style={styles.characterLockText} numberOfLines={1}>{option.unlockLabel ?? t("profile.characterUnlock", { points: option.unlockPoints })}</Text>}
                     </Pressable>
                   );
@@ -721,7 +723,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
         {userTiers.map((item) => {
           const current = item.title === tier.title;
           return (
-            <View key={item.title} style={[styles.stageItem, { backgroundColor: item.frameBackground, borderColor: item.frameColor }, current && styles.stageItemActive]}>
+            <View key={item.title} style={[styles.stageItem, { backgroundColor: "rgba(9,38,27,0.9)", borderColor: item.frameColor }, current && styles.stageItemActive]}>
               <View style={[styles.stageShine, { backgroundColor: item.frameAccent }]} />
               <BugArtImage bugId={item.bugArtId} fallbackLevel={item.evolutionLevel} fallbackVariant={item.insect} size={Math.max(34, item.bugSize * 0.54)} />
               <View style={[styles.stageMedal, { backgroundColor: item.frameAccent, borderColor: item.frameColor }]}>
@@ -740,7 +742,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
         </View>
         <View style={styles.statusLine}>
           <Text style={styles.statusLabel}>{t("profile.tier")}</Text>
-          <Text style={[styles.statusValue, { color: tier.color }]}>{tr(tier.title)}</Text>
+          <Text style={[styles.statusValue, { color: tier.frameAccent }]}>{tr(tier.title)}</Text>
         </View>
         <View style={styles.statusLine}>
           <Text style={styles.statusLabel}>{t("profile.splats")}</Text>
@@ -765,7 +767,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>{t("home.bugs")}</Text>
-        {loadingBugs ? <ActivityIndicator /> : (
+        {loadingBugs ? <SkeletonList height={70} rows={3} /> : (
           <View style={styles.bugList}>
             {bugs.length ? bugs.map((bug) => (
               <Pressable key={bug.id} style={styles.bugItem} onPress={() => onSelectBug?.(bug)}>
@@ -823,7 +825,7 @@ export function ProfileScreen({ user, isOwnProfile = true, onBack, onLogout, onU
             <Text style={styles.bugDexModalTitle}>{t("profile.bugdexOf", { name: user.displayName })}</Text>
             <Text style={styles.bugDexModalIntro}>{t("profile.bugdexReadOnly")}</Text>
             <ScrollView style={styles.bugDexModalList} showsVerticalScrollIndicator={false}>
-              {loadingBugDex ? <ActivityIndicator /> : (
+              {loadingBugDex ? <BugLoader /> : (
                 <View style={styles.bugDexGrid}>
                   {bugDexItems.length ? bugDexItems.map(({ entry, index, item }) => {
                     const bonus = bugSquadBonusForEntry(entry);
@@ -929,9 +931,9 @@ const styles = StyleSheet.create({
   },
   hero: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderColor: "#294338",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 14,
@@ -942,7 +944,7 @@ const styles = StyleSheet.create({
     flex: 1
   },
   kicker: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 4
@@ -953,16 +955,16 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   email: {
-    color: "#dbe8de",
+    color: "#d8ebcf",
     fontSize: 13,
     fontWeight: "700",
     marginTop: 5
   },
   presence: {
     alignSelf: "flex-start",
-    backgroundColor: "#d7bd57",
-    borderRadius: 8,
-    color: "#102018",
+    backgroundColor: "#f5c542",
+    borderRadius: 18,
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 7,
@@ -972,19 +974,19 @@ const styles = StyleSheet.create({
   },
   nameButton: {
     alignSelf: "flex-start",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     marginTop: 10,
     paddingHorizontal: 10,
     paddingVertical: 7
   },
   nameButtonText: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
   organizationCurrent: {
-    color: "#31433a",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "800",
     marginTop: 6
@@ -996,20 +998,20 @@ const styles = StyleSheet.create({
     marginTop: 10
   },
   organizationPickerOption: {
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     maxWidth: "48%",
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   organizationPickerOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   organizationPickerText: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -1034,29 +1036,29 @@ const styles = StyleSheet.create({
   },
   organizationDropdownHeader: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 10,
     padding: 10
   },
   organizationDropdownAction: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
   organizationSectionTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   organizationListItem: {
     alignItems: "center",
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 8,
@@ -1066,49 +1068,49 @@ const styles = StyleSheet.create({
     flex: 1
   },
   organizationListTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   organizationListMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   organizationInput: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c8d5ce",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 15,
     fontWeight: "800",
     paddingHorizontal: 12,
     paddingVertical: 11
   },
   organizationUserPicker: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     gap: 7,
     padding: 8
   },
   organizationUserOption: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   organizationUserOptionActive: {
-    backgroundColor: "#15724f",
-    borderColor: "#15724f"
+    backgroundColor: "#128255",
+    borderColor: "#128255"
   },
   organizationUserName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 13,
     fontWeight: "900"
   },
@@ -1116,20 +1118,20 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   organizationUserMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     marginTop: 2
   },
   organizationHelp: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 8
   },
   smallActionButton: {
-    backgroundColor: "#15724f",
-    borderRadius: 8,
+    backgroundColor: "#128255",
+    borderRadius: 18,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
@@ -1139,15 +1141,15 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   smallDangerButton: {
-    backgroundColor: "#fff5f2",
+    backgroundColor: "rgba(59,61,41,0.94)",
     borderColor: "#d8a29a",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 8
   },
   smallDangerText: {
-    color: "#b83227",
+    color: "#f2a49c",
     fontSize: 12,
     fontWeight: "900"
   },
@@ -1155,31 +1157,31 @@ const styles = StyleSheet.create({
     opacity: 0.65
   },
   inviteModalBackdrop: {
-    backgroundColor: "rgba(16, 32, 24, 0.62)",
+    backgroundColor: "rgba(20,51,42,0.62)",
     flex: 1,
     justifyContent: "center",
     padding: 18
   },
   inviteModalCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     padding: 16
   },
   inviteModalKicker: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 12,
     fontWeight: "900"
   },
   inviteModalTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 24,
     fontWeight: "900",
     marginTop: 4
   },
   inviteModalBody: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 14,
     fontWeight: "800",
     lineHeight: 19,
@@ -1201,35 +1203,34 @@ const styles = StyleSheet.create({
   },
   stat: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
-    elevation: 2,
     flex: 1,
     minHeight: 78,
     padding: 12,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 6,
     justifyContent: "center"
   },
   value: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 22,
     fontWeight: "900"
   },
   label: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontWeight: "700",
     marginTop: 4
   },
   stage: {
     alignItems: "center",
-    backgroundColor: "#edf6ea",
-    borderColor: "#d0dfcf",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexWrap: "wrap",
     flexDirection: "row",
@@ -1240,8 +1241,8 @@ const styles = StyleSheet.create({
   },
   stageItem: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     borderWidth: 3,
     height: 72,
     justifyContent: "center",
@@ -1251,7 +1252,7 @@ const styles = StyleSheet.create({
   },
   stageItemActive: {
     elevation: 4,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.16,
     shadowRadius: 6
@@ -1267,7 +1268,7 @@ const styles = StyleSheet.create({
   },
   stageMedal: {
     alignItems: "center",
-    borderRadius: 7,
+    borderRadius: 12,
     borderWidth: 1,
     bottom: -7,
     height: 20,
@@ -1281,21 +1282,21 @@ const styles = StyleSheet.create({
     lineHeight: 14
   },
   card: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7e1d9",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     marginTop: 12,
     padding: 14
   },
   cardTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 16,
     fontWeight: "900",
     marginBottom: 10
   },
   activeSquadMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "900",
     marginBottom: 10,
@@ -1307,15 +1308,15 @@ const styles = StyleSheet.create({
   },
   profileSquadCard: {
     alignItems: "center",
-    backgroundColor: "#f7faf6",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     borderWidth: 1,
     flex: 1,
     minWidth: 0,
     padding: 9
   },
   profileSquadName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 5,
@@ -1347,9 +1348,9 @@ const styles = StyleSheet.create({
     marginTop: 3
   },
   bugDexFeatureButton: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(9,38,27,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 172,
     overflow: "hidden"
@@ -1360,7 +1361,7 @@ const styles = StyleSheet.create({
   },
   bugDexFeatureOverlay: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.76)",
+    backgroundColor: "rgba(20,51,42,0.76)",
     bottom: 0,
     flexDirection: "row",
     gap: 10,
@@ -1380,13 +1381,13 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   bugDexFeatureMeta: {
-    color: "#d7bd57",
+    color: "#ffd95e",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 2
   },
   bugDexFeatureIntro: {
-    color: "#dce9df",
+    color: "#dff0d8",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
@@ -1394,23 +1395,23 @@ const styles = StyleSheet.create({
   },
   bugDexOpenButton: {
     alignItems: "center",
-    backgroundColor: "#d7bd57",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "#f5c542",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     justifyContent: "center",
     paddingHorizontal: 12,
     paddingVertical: 8
   },
   bugDexOpenButtonText: {
-    color: "#102018",
+    color: "#3b2300",
     fontSize: 12,
     fontWeight: "900"
   },
   duelFeatureButton: {
-    backgroundColor: "#102018",
-    borderColor: "#b83227",
-    borderRadius: 8,
+    backgroundColor: "rgba(9,38,27,0.92)",
+    borderColor: "#c73e30",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 154,
     overflow: "hidden"
@@ -1421,7 +1422,7 @@ const styles = StyleSheet.create({
   },
   duelFeatureOverlay: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.78)",
+    backgroundColor: "rgba(20,51,42,0.78)",
     bottom: 0,
     flexDirection: "row",
     gap: 10,
@@ -1439,9 +1440,9 @@ const styles = StyleSheet.create({
   },
   bugDexPreviewItem: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 82,
     padding: 7,
@@ -1449,8 +1450,8 @@ const styles = StyleSheet.create({
   },
   bugDexNumber: {
     alignSelf: "flex-start",
-    backgroundColor: "#102018",
-    borderRadius: 6,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 12,
     color: "#ffffff",
     fontSize: 9,
     fontWeight: "900",
@@ -1458,7 +1459,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2
   },
   bugDexCount: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900"
   },
@@ -1469,15 +1470,15 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   characterSubtitle: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800"
   },
   characterDropdown: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1485,15 +1486,15 @@ const styles = StyleSheet.create({
     padding: 11
   },
   characterDropdownOpen: {
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57"
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)"
   },
   characterDropdownText: {
     flex: 1,
     minWidth: 0
   },
   characterDropdownTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
@@ -1501,13 +1502,13 @@ const styles = StyleSheet.create({
     color: "#ffffff"
   },
   characterDropdownMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   characterDropdownMetaOpen: {
-    color: "#dce9df"
+    color: "#dff0d8"
   },
   characterGrid: {
     flexDirection: "row",
@@ -1516,9 +1517,9 @@ const styles = StyleSheet.create({
   },
   characterOption: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 104,
     padding: 8,
@@ -1528,7 +1529,7 @@ const styles = StyleSheet.create({
     opacity: 0.45
   },
   characterName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 11,
     fontWeight: "900",
     lineHeight: 13,
@@ -1537,7 +1538,7 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   characterLockText: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 9,
     fontWeight: "900",
     marginTop: 2,
@@ -1550,11 +1551,11 @@ const styles = StyleSheet.create({
     paddingVertical: 5
   },
   statusLabel: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontWeight: "800"
   },
   statusValue: {
-    color: "#17211c",
+    color: "#ffffff",
     flex: 1,
     fontWeight: "900",
     marginLeft: 12,
@@ -1564,7 +1565,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   badgeIntro: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
@@ -1579,9 +1580,9 @@ const styles = StyleSheet.create({
   },
   badgeInfoButton: {
     alignSelf: "flex-start",
-    backgroundColor: "#102018",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 8
@@ -1593,9 +1594,9 @@ const styles = StyleSheet.create({
   },
   badge: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 1,
     flexDirection: "row",
     gap: 6,
@@ -1616,42 +1617,42 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   badgeText: {
-    color: "#17211c",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900"
   },
   badgeTextLocked: {
-    color: "#53645d"
+    color: "#cfe6d6"
   },
   badgeRequirement: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 11,
     fontWeight: "800",
     lineHeight: 15,
     marginTop: 2
   },
   badgeModalBackdrop: {
-    backgroundColor: "rgba(16, 32, 24, 0.62)",
+    backgroundColor: "rgba(20,51,42,0.62)",
     flex: 1,
     justifyContent: "center",
     padding: 18
   },
   badgeModalCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     maxHeight: "86%",
     padding: 14
   },
   badgeModalTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginBottom: 6
   },
   badgeModalIntro: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
@@ -1662,8 +1663,8 @@ const styles = StyleSheet.create({
   },
   badgeModalButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     paddingVertical: 11
   },
   badgeModalButtonText: {
@@ -1672,27 +1673,27 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   bugDexModalBackdrop: {
-    backgroundColor: "rgba(16, 32, 24, 0.62)",
+    backgroundColor: "rgba(20,51,42,0.62)",
     flex: 1,
     justifyContent: "center",
     padding: 14
   },
   bugDexModalCard: {
-    backgroundColor: "#fdfefb",
-    borderColor: "#d7bd57",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderColor: "rgba(255,208,80,0.6)",
+    borderRadius: 18,
     borderWidth: 2,
     maxHeight: "88%",
     padding: 12
   },
   bugDexModalTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 18,
     fontWeight: "900",
     marginBottom: 5
   },
   bugDexModalIntro: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     lineHeight: 16,
@@ -1707,9 +1708,9 @@ const styles = StyleSheet.create({
     gap: 8
   },
   bugDexCard: {
-    backgroundColor: "#f7faf6",
-    borderColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(255,255,255,0.18)",
+    borderRadius: 18,
     borderWidth: 2,
     minHeight: 172,
     padding: 8,
@@ -1722,7 +1723,7 @@ const styles = StyleSheet.create({
     marginBottom: 6
   },
   bugDexCardNumber: {
-    borderRadius: 6,
+    borderRadius: 12,
     color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
@@ -1741,23 +1742,23 @@ const styles = StyleSheet.create({
     minHeight: 86
   },
   bugDexName: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "900",
     marginTop: 4,
     textAlign: "center"
   },
   bugDexOwned: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 10,
     fontWeight: "900",
     marginTop: 3,
     textAlign: "center"
   },
   bugDexBuff: {
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
-    color: "#102018",
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
+    color: "#ffffff",
     fontSize: 10,
     fontWeight: "900",
     lineHeight: 13,
@@ -1768,8 +1769,8 @@ const styles = StyleSheet.create({
   },
   bugDexModalButton: {
     alignItems: "center",
-    backgroundColor: "#102018",
-    borderRadius: 8,
+    backgroundColor: "#ffc93a",
+    borderRadius: 18,
     paddingVertical: 11
   },
   bugDexModalButtonText: {
@@ -1782,8 +1783,8 @@ const styles = StyleSheet.create({
   },
   bugItem: {
     alignItems: "center",
-    backgroundColor: "#eef4ed",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: 18,
     flexDirection: "row",
     gap: 8,
     padding: 10
@@ -1793,18 +1794,18 @@ const styles = StyleSheet.create({
     minWidth: 0
   },
   bugTitle: {
-    color: "#102018",
+    color: "#ffffff",
     fontSize: 14,
     fontWeight: "900"
   },
   bugMeta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     fontWeight: "800",
     marginTop: 2
   },
   bugBonus: {
-    color: "#15724f",
+    color: "#94fad1",
     fontSize: 11,
     fontWeight: "900",
     marginTop: 2
@@ -1814,7 +1815,7 @@ const styles = StyleSheet.create({
     gap: 5
   },
   emptyText: {
-    color: "#77847f",
+    color: "#cfe6d6",
     fontWeight: "800"
   }
 });

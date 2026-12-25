@@ -1,5 +1,15 @@
 # Test Results
 
+## 2026-12-25 release 3.3.0
+
+- Typecheck passed. `npm run test:real-bug-scan`: 66/66 passed. All `src/**/*.test.ts`: 89/89 passed, including new tests for bubble geometry, the Bug Tower engine, escaping bugs, the garden layout and text placeholders per language.
+- Browser walk on the web export in demo mode, day and night, at 412 px and 360 px, small screens (360 x 640) and reduced motion: all screens, dialogs and games; no app errors.
+- Two games that count (Web Runner and Tap Duel) played from the question to the saved score in demo mode. A second round of Nest Defense responds to taps.
+- Android 15 emulator, demo build without Firebase: login, all tabs, all six games, leaving and returning during a round, and 1200 injected random events in the counted run (three earlier runs of the same size were not counted); no crash in the log.
+- `npx expo install --check` reports patch updates for Expo itself; they are not part of this release.
+- Release APK `dist/BugBaas-3.3.0.apk`: 115,665,560 bytes, SHA-256 `c2430afbed9079612abbcd0b244b7eaf90a1936bf140661dd450cdb9f02abff3`, versionCode 328, v2 signature with the same certificate as 3.2.0. It installs over the published 3.2.0 APK and starts to the login screen.
+- Not tested: a real phone, Google sign-in, a duel between two accounts, BugScan with a camera and Health Connect.
+
 ## 2026-12-25 release 3.2.0
 
 - `npm run typecheck`: passed. `npm run test:real-bug-scan`: 66/66 passed. All `src/**/*.test.ts`, buddy persistence and tsconfig scope tests: 73/73 passed.

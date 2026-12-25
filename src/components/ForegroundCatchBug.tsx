@@ -1,36 +1,32 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, AppState, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, AppState, Easing, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Text } from "./AppText";
 import { allBugArtIds, BugArtId } from "../services/bugArt";
 import { bugDexEntries } from "../services/pointsService";
+import { type CatchBounds, type CatchMove, type CatchPoint, clampToBounds, jumpMs, planMove, reactionToHit, spinMs } from "../services/catchMoves";
+import { useFeelPreferences, vibrate } from "../services/feelPreferences";
+import { useI18n } from "../services/i18n";
 import { resolveForegroundCatchViewport } from "../services/foregroundCatchLayout";
 import { foregroundCatchXpByRarity } from "../services/rewardBalanceService";
 import { playBugSound } from "../services/soundService";
+import { touchDown } from "../services/touchDown";
 import { BugArtImage } from "./BugArtImage";
+import { LeafBurst, Pop } from "./motion";
 import { BugSwatterHit, playBugSwatterFeedback } from "./BugSwatterHit";
 
 type SpawnRarity = "common" | "rare" | "epic" | "legendary" | "mythic";
 
-type MotionPath = {
-  rotate: string[];
-  x: number[];
-  y: number[];
-};
-
 type ActiveBug = {
-  id: number;
   bugId: BugArtId;
   durationMs: number;
-  facingScale: number;
   forced: boolean;
-  motionCycleMs: number;
-  pathRotate: string[];
-  pathX: number[];
-  pathY: number[];
+  hitboxSize: number;
+  id: number;
   rarity: SpawnRarity;
   requiredTaps: number;
   rewardXp: number;
   size: number;
-  stepBob: number;
+  walkSpeed: number;
 };
 
 type Props = {
@@ -45,15 +41,13 @@ type Props = {
 
 const catchDurationMs = 3 * 60 * 1000;
 const tapDebounceMs = 140;
-const movementInput = [0, 0.055, 0.1, 0.16, 0.22, 0.3, 0.37, 0.45, 0.53, 0.61, 0.69, 0.76, 0.83, 0.9, 0.96, 1];
-const timerSegments = Array.from({ length: 24 }, (_, index) => index);
 
-const raritySettings: Record<SpawnRarity, { motionCycleMs: number; rewardXp: number; requiredTaps: number; size: number; stepBob: number; turn: number; verticalDrift: number; wiggle: number }> = {
-  common: { motionCycleMs: catchDurationMs, rewardXp: foregroundCatchXpByRarity.common, requiredTaps: 3, size: 68, stepBob: 4, turn: 12, verticalDrift: 0.1, wiggle: 0.015 },
-  rare: { motionCycleMs: catchDurationMs, rewardXp: foregroundCatchXpByRarity.rare, requiredTaps: 5, size: 74, stepBob: 5, turn: 17, verticalDrift: 0.16, wiggle: 0.028 },
-  epic: { motionCycleMs: catchDurationMs, rewardXp: foregroundCatchXpByRarity.epic, requiredTaps: 7, size: 82, stepBob: 6, turn: 22, verticalDrift: 0.24, wiggle: 0.04 },
-  legendary: { motionCycleMs: catchDurationMs, rewardXp: foregroundCatchXpByRarity.legendary, requiredTaps: 9, size: 90, stepBob: 7, turn: 28, verticalDrift: 0.3, wiggle: 0.055 },
-  mythic: { motionCycleMs: catchDurationMs, rewardXp: foregroundCatchXpByRarity.mythic, requiredTaps: 11, size: 96, stepBob: 8, turn: 32, verticalDrift: 0.34, wiggle: 0.065 }
+const raritySettings: Record<SpawnRarity, { requiredTaps: number; rewardXp: number; size: number; walkSpeed: number }> = {
+  common: { requiredTaps: 3, rewardXp: foregroundCatchXpByRarity.common, size: 68, walkSpeed: 30 },
+  rare: { requiredTaps: 5, rewardXp: foregroundCatchXpByRarity.rare, size: 74, walkSpeed: 36 },
+  epic: { requiredTaps: 7, rewardXp: foregroundCatchXpByRarity.epic, size: 82, walkSpeed: 42 },
+  legendary: { requiredTaps: 9, rewardXp: foregroundCatchXpByRarity.legendary, size: 90, walkSpeed: 48 },
+  mythic: { requiredTaps: 11, rewardXp: foregroundCatchXpByRarity.mythic, size: 96, walkSpeed: 54 }
 };
 
 const rarityLabels: Record<SpawnRarity, "Gewoon" | "Zeldzaam" | "Episch" | "Legendarisch" | "Mythisch"> = {
@@ -90,94 +84,66 @@ const bugPools = (Object.keys(rarityLabels) as SpawnRarity[]).reduce((pools, rar
 }, {} as Record<SpawnRarity, BugArtId[]>);
 
 export function ForegroundCatchBug({ catchAssist = 0, catchTimeBonus = 0, enabled, forcedBugIds = [], onCaught, onForcedBugConsumed, onForcedBugMissed }: Props) {
+  const { t } = useI18n();
+  const { reducedMotion } = useFeelPreferences();
   const windowViewport = useWindowDimensions();
   const [measuredViewport, setMeasuredViewport] = useState({ height: 0, width: 0 });
   const { height, width } = resolveForegroundCatchViewport(windowViewport, measuredViewport, Platform.OS === "web");
   const [activeBug, setActiveBug] = useState<ActiveBug | null>(null);
   const [hits, setHits] = useState(0);
   const [caught, setCaught] = useState(false);
-  const [hitboxSize, setHitboxSize] = useState(92);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [move, setMove] = useState<CatchMove>("walk");
+  const [facing, setFacing] = useState<1 | -1>(1);
+  const [appActive, setAppActive] = useState(AppState.currentState === "active");
+  const hitboxSize = activeBug?.hitboxSize ?? 92;
+
+  const x = useRef(new Animated.Value(0)).current;
+  const y = useRef(new Animated.Value(0)).current;
+  const gait = useRef(new Animated.Value(0)).current;
+  const trick = useRef(new Animated.Value(0)).current;
   const hitFeedback = useRef(new Animated.Value(0)).current;
   const poof = useRef(new Animated.Value(0)).current;
   const timerProgress = useRef(new Animated.Value(0)).current;
+
   const expireTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const caughtClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const moveAnimation = useRef<Animated.CompositeAnimation | null>(null);
-  const timerAnimation = useRef<Animated.CompositeAnimation | null>(null);
   const activeRef = useRef<ActiveBug | null>(null);
   const caughtRef = useRef(false);
   const hitsRef = useRef(0);
   const lastTapAtRef = useRef(0);
-  const progressValueRef = useRef(0);
-  const timerProgressValueRef = useRef(0);
-  const [appActive, setAppActive] = useState(AppState.currentState === "active");
+  // Where the bug is follows from the step it is on, so nothing has to listen to every frame.
+  const stepRef = useRef({ durationMs: 0, from: { x: 0, y: 0 } as CatchPoint, startedAt: 0, to: { x: 0, y: 0 } as CatchPoint });
+  const moveRunRef = useRef(0);
+  const catchTimeRef = useRef({ startedAt: 0, usedMs: 0 });
+  const boundsRef = useRef<CatchBounds>({ maxX: 0, maxY: 0, minX: 0, minY: 0 });
+  boundsRef.current = {
+    maxX: Math.max(10, width - hitboxSize - 10),
+    maxY: Math.max(40, height - hitboxSize - 110),
+    minX: 10,
+    minY: 40
+  };
 
   useEffect(() => {
-    activeRef.current = activeBug;
-  }, [activeBug]);
+    const subscription = AppState.addEventListener("change", (nextState) => setAppActive(nextState === "active"));
+    return () => {
+      subscription.remove();
+      stopBug();
+      if (caughtClearTimer.current) clearTimeout(caughtClearTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (enabled) return;
-    const currentBug = activeRef.current;
-    if (currentBug?.forced && !caughtRef.current) {
-      stopActiveBugTimers();
-      return;
-    }
-    clearActiveBug();
+    if (activeRef.current?.forced && !caughtRef.current) stopBug();
+    else clearActiveBug();
   }, [enabled]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextState) => {
-      setAppActive(nextState === "active");
-    });
-    const progressListenerId = progress.addListener(({ value }) => {
-      progressValueRef.current = value;
-    });
-    const timerListenerId = timerProgress.addListener(({ value }) => {
-      timerProgressValueRef.current = value;
-    });
-    return () => {
-      if (expireTimer.current) clearTimeout(expireTimer.current);
-      if (caughtClearTimer.current) clearTimeout(caughtClearTimer.current);
-      moveAnimation.current?.stop();
-      timerAnimation.current?.stop();
-      progress.removeListener(progressListenerId);
-      timerProgress.removeListener(timerListenerId);
-      subscription.remove();
-    };
-  }, [progress, timerProgress]);
-
-  useEffect(() => {
-    if (!activeBug) return;
-    progress.setValue(0);
-    progressValueRef.current = 0;
-    hitFeedback.setValue(0);
-    poof.setValue(0);
-    timerProgress.setValue(0);
-    timerProgressValueRef.current = 0;
-    setCaught(false);
-    caughtRef.current = false;
-    setHits(0);
-    hitsRef.current = 0;
-    lastTapAtRef.current = 0;
-
-    if (appActive) startActiveBugTimers(activeBug);
-    return () => {
-      stopActiveBugTimers();
-    };
-  }, [activeBug?.id]);
-
-  useEffect(() => {
-    const currentBug = activeRef.current;
-    if (!currentBug || caughtRef.current) return;
-    if (enabled && appActive) {
-      startActiveBugTimers(currentBug);
-      return () => stopActiveBugTimers();
-    }
-    stopActiveBugTimers();
-    return undefined;
-  }, [appActive, enabled]);
+    if (!activeBug || caughtRef.current || !enabled || !appActive) return;
+    startCatchTimer(activeBug);
+    act("walk");
+    return stopBug;
+  }, [activeBug?.id, appActive, enabled, height, width]);
 
   useEffect(() => {
     if (!enabled || activeRef.current || forcedBugIds.length === 0) return;
@@ -186,198 +152,159 @@ export function ForegroundCatchBug({ catchAssist = 0, catchTimeBonus = 0, enable
     onForcedBugConsumed?.(nextBugId);
   }, [enabled, forcedBugIds, onForcedBugConsumed]);
 
-  const translateX = useMemo(() => {
-    if (!activeBug) return 0;
-    const hitboxWidth = hitboxSize;
-    const minLeft = 10;
-    const maxLeft = Math.max(minLeft, width - hitboxWidth - 10);
-    const range = maxLeft - minLeft;
-    return progress.interpolate({
-      inputRange: movementInput,
-      outputRange: activeBug.pathX.map((fraction) => minLeft + range * fraction)
-    });
-  }, [activeBug, hitboxSize, progress, width]);
+  useEffect(() => {
+    if (!activeBug || caught || reducedMotion || !enabled || !appActive) return;
+    gait.setValue(0);
+    const step = (toValue: number) => Animated.timing(gait, { duration: move === "walk" ? 420 : 95, easing: Easing.inOut(Easing.quad), isInteraction: false, toValue, useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([step(1), step(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [activeBug?.id, appActive, caught, enabled, gait, move, reducedMotion]);
 
-  const translateY = useMemo(() => {
-    if (!activeBug) return 0;
-    const hitboxHeight = hitboxSize;
-    const minTop = Math.max(24, height * 0.1);
-    const maxTop = Math.max(minTop, height - hitboxHeight - 96);
-    const range = maxTop - minTop;
-    return progress.interpolate({
-      inputRange: movementInput,
-      outputRange: activeBug.pathY.map((fraction) => minTop + range * clamp(fraction, 0, 1))
-    });
-  }, [activeBug, height, hitboxSize, progress]);
+  function currentPoint(): CatchPoint {
+    const { durationMs, from, startedAt, to } = stepRef.current;
+    const share = durationMs > 0 ? clamp((Date.now() - startedAt) / durationMs, 0, 1) : 1;
+    return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share };
+  }
 
-  const transform = useMemo(() => {
-    if (!activeBug) return [];
-    const bob = activeBug.stepBob;
-    const crawlBob = progress.interpolate({
-      inputRange: movementInput,
-      outputRange: [0, -bob * 0.55, -1, -bob * 0.92, 0, -bob * 0.35, -1, -bob, 0, -bob * 0.75, -1, -bob * 0.45, 0, -bob * 0.85, -1, 0]
-    });
-    const rotate = progress.interpolate({
-      inputRange: movementInput,
-      outputRange: activeBug.pathRotate
-    });
-    const scale = poof.interpolate({
-      inputRange: [0, 1],
-      outputRange: [1, 1.28]
-    });
-    const hitShake = hitFeedback.interpolate({
-      inputRange: [0, 0.25, 0.5, 0.75, 1],
-      outputRange: [0, -8, 7, -4, 0]
-    });
-    const hitScale = hitFeedback.interpolate({
-      inputRange: [0, 0.45, 1],
-      outputRange: [1, 1.12, 1]
-    });
-    return [{ translateX }, { translateY }, { translateY: crawlBob }, { translateX: hitShake }, { rotate }, { scale }, { scale: hitScale }];
-  }, [activeBug, hitFeedback, poof, progress, translateX, translateY]);
+  function standAt(point: CatchPoint) {
+    stepRef.current = { durationMs: 0, from: point, startedAt: Date.now(), to: point };
+  }
 
-  const bugArtTransform = useMemo(() => {
-    if (!activeBug) return [];
-    const bodySquash = progress.interpolate({
-      inputRange: movementInput,
-      outputRange: [1, 0.97, 1.02, 1, 0.96, 1.03, 1, 0.98, 1.02, 1, 0.97, 1.03, 1, 0.98, 1.01, 1]
-    });
-    return [{ scaleX: activeBug.facingScale }, { scaleY: bodySquash }];
-  }, [activeBug, progress]);
+  function act(nextMove: CatchMove) {
+    const bug = activeRef.current;
+    if (!bug) return;
+    const run = ++moveRunRef.current;
+    const from = currentPoint();
+    const legs = planMove(nextMove, from, boundsRef.current, bug.walkSpeed);
+    if (reducedMotion) {
+      // No chase: it sits still and is simply somewhere else after a tap.
+      const point = nextMove === "walk" ? clampToBounds(from, boundsRef.current) : legs[legs.length - 1].to;
+      x.setValue(point.x);
+      y.setValue(point.y);
+      standAt(point);
+      return;
+    }
+    setMove(nextMove);
+    trick.stopAnimation();
+    trick.setValue(0);
+    if (nextMove === "jump" || nextMove === "spin") {
+      Animated.timing(trick, { duration: nextMove === "jump" ? jumpMs : spinMs, easing: Easing.linear, toValue: 1, useNativeDriver: true }).start();
+    }
+    const walkLeg = (index: number, start: CatchPoint) => {
+      const { durationMs, to } = legs[index];
+      stepRef.current = { durationMs, from: start, startedAt: Date.now(), to };
+      if (Math.abs(to.x - start.x) > 4) setFacing(to.x > start.x ? 1 : -1);
+      const slide = (value: Animated.Value, toValue: number) => Animated.timing(value, { duration: durationMs, easing: Easing.linear, isInteraction: false, toValue, useNativeDriver: true });
+      Animated.parallel([slide(x, to.x), slide(y, to.y)]).start(({ finished }) => {
+        if (!finished || run !== moveRunRef.current) return;
+        if (index + 1 < legs.length) walkLeg(index + 1, to);
+        else act(nextMove === "spin" ? "run" : "walk");
+      });
+    };
+    walkLeg(0, from);
+  }
 
   function spawnBug(forcedId?: BugArtId) {
     const rarity = forcedId ? rarityByBugId[forcedId] ?? "common" : pickRarity();
-    const bugId = forcedId ?? pickBugId(rarity);
     const settings = raritySettings[rarity];
-    const hitboxMultiplier = 1.06 + clamp(catchAssist, 0, 0.22);
-    const requiredTaps = settings.requiredTaps;
-    const durationMs = Math.round(catchDurationMs * (1 + clamp(catchTimeBonus, 0, 0.2)));
-    const direction = Math.random() > 0.5 ? "right" : "left";
-    const motionPath = createMotionPath(rarity, direction);
-    setActiveBug({
-      id: Date.now(),
-      bugId,
-      durationMs,
-      facingScale: direction === "right" ? 1 : -1,
+    const nextHitbox = Math.round(settings.size * (1.06 + clamp(catchAssist, 0, 0.22)));
+    const fromLeft = Math.random() > 0.5;
+    const bug: ActiveBug = {
+      bugId: forcedId ?? pickBugId(rarity),
+      durationMs: Math.round(catchDurationMs * (1 + clamp(catchTimeBonus, 0, 0.2))),
       forced: Boolean(forcedId),
-      motionCycleMs: settings.motionCycleMs,
-      pathRotate: motionPath.rotate,
-      pathX: motionPath.x,
-      pathY: motionPath.y,
+      hitboxSize: nextHitbox,
+      id: Date.now(),
       rarity,
-      requiredTaps,
+      requiredTaps: settings.requiredTaps,
       rewardXp: settings.rewardXp,
       size: settings.size,
-      stepBob: settings.stepBob
-    });
-    setHitboxSize(Math.round(settings.size * hitboxMultiplier));
+      walkSpeed: settings.walkSpeed
+    };
+    // It walks in from the side of the screen.
+    const start = { x: fromLeft ? -nextHitbox * 0.6 : width - nextHitbox * 0.4, y: height * (0.25 + Math.random() * 0.45) };
+    x.setValue(start.x);
+    y.setValue(start.y);
+    standAt(start);
+    hitFeedback.setValue(0);
+    poof.setValue(0);
+    timerProgress.setValue(0);
+    catchTimeRef.current = { startedAt: 0, usedMs: 0 };
+    caughtRef.current = false;
+    hitsRef.current = 0;
+    lastTapAtRef.current = 0;
+    activeRef.current = bug;
+    setCaught(false);
+    setHits(0);
+    setMove("walk");
+    setActiveBug(bug);
   }
 
   function clearActiveBug() {
-    const missedBug = activeRef.current && activeRef.current.forced && !caughtRef.current ? activeRef.current.bugId : "";
-    stopActiveBugTimers();
-    if (caughtClearTimer.current) {
-      clearTimeout(caughtClearTimer.current);
-      caughtClearTimer.current = null;
-    }
+    const missedBug = activeRef.current?.forced && !caughtRef.current ? activeRef.current.bugId : "";
+    stopBug();
+    if (caughtClearTimer.current) clearTimeout(caughtClearTimer.current);
+    caughtClearTimer.current = null;
+    activeRef.current = null;
+    caughtRef.current = false;
     setActiveBug(null);
     setCaught(false);
-    caughtRef.current = false;
-    setHits(0);
-    hitsRef.current = 0;
-    lastTapAtRef.current = 0;
     if (missedBug) onForcedBugMissed?.(missedBug);
   }
 
   function tapBug() {
-    const currentBug = activeRef.current;
+    const bug = activeRef.current;
     const now = Date.now();
-    if (!currentBug || caughtRef.current || now - lastTapAtRef.current < tapDebounceMs) return;
-
+    if (!bug || caughtRef.current || now - lastTapAtRef.current < tapDebounceMs) return;
     lastTapAtRef.current = now;
-    const nextHits = Math.min(hitsRef.current + 1, currentBug.requiredTaps);
-    hitsRef.current = nextHits;
-    setHits(nextHits);
-    playHitFeedback();
-    if (nextHits < currentBug.requiredTaps) {
+    hitsRef.current = Math.min(hitsRef.current + 1, bug.requiredTaps);
+    setHits(hitsRef.current);
+    playBugSwatterFeedback(hitFeedback);
+    if (hitsRef.current < bug.requiredTaps) {
       playBugSound("bug_hit");
+      act(reactionToHit(hitsRef.current));
       return;
     }
 
     playBugSound("bug_catch");
+    vibrate("success");
     caughtRef.current = true;
     setCaught(true);
-    moveAnimation.current?.stop();
-    timerAnimation.current?.stop();
-    moveAnimation.current = null;
-    timerAnimation.current = null;
-    onCaught(currentBug.rewardXp, currentBug.bugId, currentBug.rarity);
-    Animated.timing(poof, {
-      duration: 220,
-      easing: Easing.out(Easing.quad),
-      toValue: 1,
-      useNativeDriver: true
-    }).start();
-
-    if (expireTimer.current) {
-      clearTimeout(expireTimer.current);
-      expireTimer.current = null;
-    }
+    stopBug();
+    onCaught(bug.rewardXp, bug.bugId, bug.rarity);
+    Animated.spring(poof, { friction: 5, tension: 140, toValue: 1, useNativeDriver: true }).start();
     if (caughtClearTimer.current) clearTimeout(caughtClearTimer.current);
-    caughtClearTimer.current = setTimeout(clearActiveBug, 680);
+    caughtClearTimer.current = setTimeout(clearActiveBug, 760);
   }
 
-  function playHitFeedback() {
-    playBugSwatterFeedback(hitFeedback);
+  function stopBug() {
+    moveRunRef.current += 1;
+    const point = currentPoint();
+    x.stopAnimation();
+    y.stopAnimation();
+    standAt(point);
+    timerProgress.stopAnimation();
+    if (expireTimer.current) clearTimeout(expireTimer.current);
+    expireTimer.current = null;
+    const clock = catchTimeRef.current;
+    if (clock.startedAt) catchTimeRef.current = { startedAt: 0, usedMs: clock.usedMs + Date.now() - clock.startedAt };
   }
 
-  function stopActiveBugTimers() {
-    if (expireTimer.current) {
-      clearTimeout(expireTimer.current);
-      expireTimer.current = null;
-    }
-    moveAnimation.current?.stop();
-    timerAnimation.current?.stop();
-    moveAnimation.current = null;
-    timerAnimation.current = null;
-  }
-
-  function startActiveBugTimers(bug: ActiveBug) {
-    stopActiveBugTimers();
-    const remainingMotionMs = Math.max(0, Math.round(bug.motionCycleMs * (1 - progressValueRef.current)));
-    if (remainingMotionMs > 0) {
-      const animation = Animated.timing(progress, {
-        duration: remainingMotionMs,
-        easing: Easing.linear,
-        toValue: 1,
-        useNativeDriver: true
-      });
-      moveAnimation.current = animation;
-      animation.start(({ finished }) => {
-        if (finished && moveAnimation.current === animation) moveAnimation.current = null;
-      });
-    }
-
-    const remainingCatchMs = Math.max(0, Math.round(bug.durationMs * (1 - timerProgressValueRef.current)));
-    if (remainingCatchMs <= 0) {
+  function startCatchTimer(bug: ActiveBug) {
+    const remainingMs = Math.max(0, bug.durationMs - catchTimeRef.current.usedMs);
+    if (!remainingMs) {
       clearActiveBug();
       return;
     }
-    const timer = Animated.timing(timerProgress, {
-      duration: remainingCatchMs,
-      easing: Easing.linear,
-      toValue: 1,
-      useNativeDriver: false
-    });
-    timerAnimation.current = timer;
-    timer.start(({ finished }) => {
-      if (finished && timerAnimation.current === timer) timerAnimation.current = null;
-    });
-    expireTimer.current = setTimeout(clearActiveBug, remainingCatchMs);
+    catchTimeRef.current.startedAt = Date.now();
+    Animated.timing(timerProgress, { duration: remainingMs, easing: Easing.linear, isInteraction: false, toValue: 1, useNativeDriver: true }).start();
+    expireTimer.current = setTimeout(clearActiveBug, remainingMs);
   }
 
   if (!enabled || !activeBug) return null;
-  const timerSize = 24;
+  const hurried = move !== "walk";
+  const airborne = move === "jump";
 
   return (
     <View
@@ -391,121 +318,78 @@ export function ForegroundCatchBug({ catchAssist = 0, catchTimeBonus = 0, enable
           : { height: nextHeight, width: nextWidth });
       }}
     >
-      <Animated.View
-        style={[
-          styles.bug,
-          {
-            opacity: caught ? 0.88 : 1,
-            transform
-          }
-        ]}
-      >
-        <Pressable hitSlop={8} onPress={tapBug} style={[styles.hitbox, { minHeight: hitboxSize, minWidth: hitboxSize }]}>
-          <BugSwatterHit bugSize={activeBug.size} feedback={hitFeedback} />
+      <Animated.View style={[styles.bug, { transform: [{ translateX: x }, { translateY: y }] }]}>
+        {/* The bug keeps moving under the finger, so the touch itself counts. */}
+        <Pressable accessibilityLabel={t("a11y.catchBug")} accessibilityRole="button" hitSlop={12} {...touchDown(tapBug)} style={[styles.hitbox, { height: hitboxSize, width: hitboxSize }]}>
           {!caught && (
-            <View pointerEvents="none" style={[styles.timerBadge, { height: timerSize, width: timerSize }]}>
-              {timerSegments.map((segment) => {
-                const cutoff = (segment + 1) / timerSegments.length;
-                const opacity = timerProgress.interpolate({
-                  inputRange: [Math.max(0, cutoff - 0.02), cutoff],
-                  outputRange: [1, 0.16],
-                  extrapolate: "clamp"
-                });
-                return (
-                  <Animated.View
-                    key={segment}
-                    style={[
-                      styles.timerSegment,
-                      {
-                        opacity,
-                        transform: [
-                          { rotate: `${segment * (360 / timerSegments.length)}deg` },
-                          { translateY: -timerSize / 2 + 2 }
-                        ]
-                      }
-                    ]}
-                  />
-                );
-              })}
-            </View>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.shadow, {
+                opacity: airborne ? trick.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.2, 0.08, 0.2] }) : 0.2,
+                top: hitboxSize * 0.8,
+                transform: [{ scaleX: airborne ? trick.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.55, 1] }) : 1 }, { scaleY: 0.22 }],
+                width: activeBug.size * 0.7,
+                height: activeBug.size * 0.7,
+                marginTop: -activeBug.size * 0.35
+              }]}
+            />
           )}
+          {!caught && hurried && !airborne && [0, 1, 2].map((puff) => (
+            <Animated.View
+              key={puff}
+              pointerEvents="none"
+              style={[styles.dust, {
+                bottom: 8 + puff * 5,
+                height: 14 - puff * 3,
+                opacity: gait.interpolate({ inputRange: [0, 1], outputRange: puff % 2 ? [0.6, 0.1] : [0.1, 0.6] }),
+                transform: [{ translateX: -facing * (hitboxSize * 0.42 + puff * 13) }, { scale: gait.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.25] }) }],
+                width: 14 - puff * 3
+              }]}
+            />
+          ))}
+          <BugSwatterHit bugSize={activeBug.size} feedback={hitFeedback} />
           {caught ? (
-            <View style={[styles.poof, { height: activeBug.size + 26, width: activeBug.size + 26 }]}>
+            <Animated.View style={[styles.poof, { transform: [{ scale: poof.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
+              <LeafBurst count={10} />
               <Text style={styles.poofText}>+{activeBug.rewardXp} XP</Text>
-            </View>
+            </Animated.View>
           ) : (
             <>
-              <Animated.View style={{ transform: bugArtTransform }}>
+              <Animated.View
+                style={{
+                  transform: [
+                    { perspective: 500 },
+                    { translateY: airborne ? trick.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, -84, -112, -84, 0] }) : 0 },
+                    { translateY: gait.interpolate({ inputRange: [0, 1], outputRange: [0, hurried ? -5 : -3] }) },
+                    { rotate: gait.interpolate({ inputRange: [0, 1], outputRange: hurried ? ["-9deg", "9deg"] : ["-4deg", "4deg"] }) },
+                    { rotateX: airborne ? trick.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) : "0deg" },
+                    { rotateZ: move === "spin" ? trick.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "1080deg"] }) : "0deg" },
+                    { scaleX: facing },
+                    { scale: airborne ? trick.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 1.35, 1] }) : 1 }
+                  ]
+                }}
+              >
                 <BugArtImage bugId={activeBug.bugId} size={activeBug.size} />
               </Animated.View>
-              {activeBug.requiredTaps > 1 && (
-                <View pointerEvents="none" style={[styles.hpBar, { width: Math.max(52, activeBug.size * 0.86) }]}>
-                  {Array.from({ length: activeBug.requiredTaps }).map((_, index) => (
-                    <View key={index} style={[styles.hpSegment, index >= activeBug.requiredTaps - hits && styles.hpSegmentLost]} />
-                  ))}
+              {hurried && (
+                <View pointerEvents="none" style={styles.shout}>
+                  <Pop><Text style={styles.shoutText}>{t(`catch.${move}`)}</Text></Pop>
                 </View>
               )}
+              <View pointerEvents="none" style={[styles.hpBar, { width: Math.max(56, activeBug.size * 0.9) }]}>
+                {Array.from({ length: activeBug.requiredTaps }).map((_, index) => (
+                  <View key={index} style={[styles.hpSegment, index >= activeBug.requiredTaps - hits && styles.hpSegmentLost]} />
+                ))}
+              </View>
+              <View pointerEvents="none" style={[styles.timerTrack, { width: Math.max(56, activeBug.size * 0.9) }]}>
+                <Animated.View style={[styles.timerFill, { transform: [{ scaleX: timerProgress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }], transformOrigin: "left center" }]} />
+              </View>
             </>
           )}
         </Pressable>
       </Animated.View>
     </View>
   );
-}
-
-function createMotionPath(rarity: SpawnRarity, direction: "left" | "right"): MotionPath {
-  const settings = raritySettings[rarity];
-  const lane = 0.2 + Math.random() * 0.6;
-  const pathShift = (Math.random() - 0.5) * 0.08;
-  const side = Math.random() > 0.5 ? 1 : -1;
-  const drift = settings.verticalDrift;
-  const wiggle = settings.wiggle;
-  const baseX = [
-    0.1,
-    0.14,
-    0.14 + wiggle,
-    0.22,
-    0.27 - wiggle * 0.6,
-    0.34,
-    0.39 + wiggle,
-    0.48,
-    0.53 - wiggle,
-    0.61,
-    0.66 + wiggle * 0.7,
-    0.72,
-    0.78 - wiggle * 0.5,
-    0.84,
-    0.88,
-    0.9
-  ].map((value) => clamp(value + pathShift, 0.06, 0.94));
-  const x = direction === "right" ? baseX : baseX.map((value) => 1 - value);
-  const yOffsets = [
-    0,
-    drift * 0.08 * side,
-    drift * 0.08 * side,
-    -drift * 0.18 * side,
-    -drift * 0.18 * side,
-    drift * 0.28 * side,
-    drift * 0.28 * side,
-    -drift * 0.14 * side,
-    -drift * 0.14 * side,
-    drift * 0.22 * side,
-    drift * 0.22 * side,
-    -drift * 0.1 * side,
-    -drift * 0.1 * side,
-    drift * 0.06 * side,
-    drift * 0.02 * side,
-    0
-  ];
-  const y = yOffsets.map((offset) => clamp(lane + offset, 0.06, 0.94));
-  const rotate = x.map((_, index) => {
-    if (index === x.length - 1) return "0deg";
-    const dx = x[index + 1] - x[index];
-    const dy = y[index + 1] - y[index];
-    const degrees = clamp((Math.atan2(dy, Math.max(Math.abs(dx), 0.01)) * 180) / Math.PI, -settings.turn, settings.turn);
-    return `${Math.round(degrees)}deg`;
-  });
-  return { rotate, x, y };
 }
 
 function pickRarity(): SpawnRarity {
@@ -540,52 +424,75 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center"
   },
+  shadow: {
+    backgroundColor: "#14332a",
+    borderRadius: 999,
+    position: "absolute"
+  },
+  dust: {
+    backgroundColor: "#c9b48a",
+    borderRadius: 999,
+    position: "absolute"
+  },
+  shout: {
+    position: "absolute",
+    top: -20
+  },
+  shoutText: {
+    backgroundColor: "#fffefa",
+    borderColor: "#f5c542",
+    borderRadius: 14,
+    borderWidth: 2,
+    color: "#14332a",
+    fontSize: 14,
+    fontWeight: "900",
+    overflow: "hidden",
+    paddingHorizontal: 9,
+    paddingVertical: 2
+  },
   hpBar: {
-    bottom: 20,
+    bottom: -4,
     flexDirection: "row",
     gap: 3,
     height: 8,
     position: "absolute"
   },
   hpSegment: {
-    backgroundColor: "#d83a34",
-    borderColor: "rgba(82,12,12,0.78)",
+    backgroundColor: "#e8503f",
+    borderColor: "#ffffff",
     borderRadius: 999,
     borderWidth: 1,
     flex: 1
   },
   hpSegmentLost: {
-    backgroundColor: "rgba(255,255,255,0.3)",
-    borderColor: "rgba(82,12,12,0.28)"
+    backgroundColor: "rgba(255,255,255,0.55)"
   },
-  timerBadge: {
-    alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.74)",
+  timerTrack: {
+    backgroundColor: "rgba(20,51,42,0.18)",
     borderRadius: 999,
-    justifyContent: "center",
-    position: "absolute",
-    right: 56,
-    top: 36,
-    zIndex: 2
-  },
-  timerSegment: {
-    backgroundColor: "#d7bd57",
-    borderRadius: 999,
+    bottom: -11,
     height: 4,
-    position: "absolute",
-    width: 2
+    overflow: "hidden",
+    position: "absolute"
+  },
+  timerFill: {
+    backgroundColor: "#f5c542",
+    height: "100%",
+    width: "100%"
   },
   poof: {
     alignItems: "center",
-    backgroundColor: "rgba(16,32,24,0.88)",
-    borderColor: "#d7bd57",
+    backgroundColor: "#17402f",
+    borderColor: "#f5c542",
     borderRadius: 999,
-    borderWidth: 2,
-    justifyContent: "center"
+    borderWidth: 3,
+    height: 84,
+    justifyContent: "center",
+    width: 84
   },
   poofText: {
     color: "#ffffff",
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: "900"
   }
 });

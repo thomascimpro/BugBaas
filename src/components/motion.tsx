@@ -1,6 +1,8 @@
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated, Easing, GestureResponderEvent, Pressable, PressableProps, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from "react-native";
 import type { RouteName } from "../../App";
+import { OnGold } from "./AppText";
 import { feelPreferences, useFeelPreferences } from "../services/feelPreferences";
 import { type Season, seasonFor } from "../services/gardenTime";
 
@@ -67,8 +69,12 @@ type MotionPressableProps = PressableProps & {
   enterIndex?: number;
 };
 
+// The main colour of a button. Everything you can press that has it becomes glossy gold.
+const goldBackgrounds = new Set(["#128255", "#f5c542", "#ffc93a", "#f1d36b"]);
+const goldColors = ["#fff0a8", "#ffd04a", "#ffb01f"] as const;
+
 /** Drop-in Pressable that sinks and tilts towards the finger. Large cards move less than small buttons. */
-export function MotionPressable({ enterIndex, onPressIn, onPressOut, style, ...props }: MotionPressableProps) {
+export function MotionPressable({ children, enterIndex, onPressIn, onPressOut, style, ...props }: MotionPressableProps) {
   const { reducedMotion } = useFeelPreferences();
   const nodeRef = useRef<View | null>(null);
   const [pressed, setPressed] = useState(false);
@@ -78,7 +84,9 @@ export function MotionPressable({ enterIndex, onPressIn, onPressOut, style, ...p
   const enter = useEnter(240, enterIndex, enterIndex !== undefined);
   const holding = useRef(false);
   const functionStyle = typeof style === "function";
-  const flat = StyleSheet.flatten(functionStyle ? style({ pressed }) : style) as ViewStyle | undefined;
+  const asked = StyleSheet.flatten(functionStyle ? style({ pressed }) : style) as ViewStyle | undefined;
+  const gold = typeof asked?.backgroundColor === "string" && goldBackgrounds.has(asked.backgroundColor) && typeof children !== "function";
+  const flat = gold ? { ...asked, backgroundColor: "#ffb01f", borderColor: "#ffe48a", borderBottomColor: "#b8700a" } as ViewStyle : asked;
   const ownTransform = Array.isArray(flat?.transform) ? flat.transform : [];
   const ownOpacity = typeof flat?.opacity === "number" ? flat.opacity : 1;
 
@@ -146,7 +154,14 @@ export function MotionPressable({ enterIndex, onPressIn, onPressOut, style, ...p
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       style={reducedMotion ? still : moving}
-    />
+    >
+      {gold ? (
+        <OnGold.Provider value>
+          <LinearGradient colors={goldColors} locations={[0, 0.45, 1]} pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: Math.max(0, (Number(flat?.borderRadius) || 0) - 1) }]} />
+          {children as React.ReactNode}
+        </OnGold.Provider>
+      ) : children}
+    </AnimatedPressable>
   );
 }
 
@@ -172,19 +187,50 @@ function Rise({ children, index }: { children: React.ReactNode; index: number })
 }
 
 const introducedScreens = new Set<string>();
+const firstBlocks = 7;
+
+/** Grows a long list over a few frames, so the screen itself opens at once. */
+export function useGrowingCount(total: number, first = 8, step = 16): number {
+  const [count, setCount] = useState(first);
+  useEffect(() => {
+    if (count >= total) return;
+    const frame = requestAnimationFrame(() => setCount((current) => current + step));
+    return () => cancelAnimationFrame(frame);
+  }, [count, step, total]);
+  return Math.min(count, total);
+}
+
+/** Arrow that turns when its section opens. */
+export function Chevron({ color = "#7fe0ae", open }: { color?: string; open: boolean }) {
+  const value = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useEffect(() => {
+    if (feelPreferences().reducedMotion) value.setValue(open ? 1 : 0);
+    else Animated.spring(value, { friction: 8, tension: 140, toValue: open ? 1 : 0, useNativeDriver: true }).start();
+  }, [open, value]);
+  return (
+    <Animated.View style={[styles.chevron, { transform: [{ rotate: value.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "180deg"] }) }] }]}>
+      <View style={[styles.chevronMark, { borderColor: color }]} />
+    </Animated.View>
+  );
+}
 
 /** Staggers the blocks of a screen, but only the first time it is opened after starting the app. */
 export function Stagger({ children, screen, skip = 0 }: { children: React.ReactNode; screen: string; skip?: number }) {
   const introduce = useRef(!introducedScreens.has(screen)).current;
-  useEffect(() => { introducedScreens.add(screen); }, [screen]);
-  if (!introduce) return <>{children}</>;
+  const [complete, setComplete] = useState(false);
+  useEffect(() => {
+    introducedScreens.add(screen);
+    const frame = requestAnimationFrame(() => setComplete(true));
+    return () => cancelAnimationFrame(frame);
+  }, [screen]);
   let position = 0;
   return (
     <>
       {React.Children.map(children, (child) => {
         if (!React.isValidElement(child)) return child;
         const index = position++;
-        return index < skip ? child : <Rise index={index - skip}>{child}</Rise>;
+        if (!complete && index >= firstBlocks) return null;
+        return index < skip || !introduce ? child : <Rise index={index - skip}>{child}</Rise>;
       })}
     </>
   );
@@ -264,7 +310,8 @@ export function ProgressFill({ percent, style }: { percent: number; style?: Styl
     animation.start();
     return () => animation.stop();
   }, [scale, target]);
-  return <Animated.View style={[style, { transform: [{ scaleX: scale }], transformOrigin: "left center", width: `${target}%` }]} />;
+  const fill = StyleSheet.flatten(style)?.backgroundColor === "#128255" ? { backgroundColor: "#57dd86" } : null;
+  return <Animated.View style={[style, fill, { transform: [{ scaleX: scale }], transformOrigin: "left center", width: `${target}%` }]} />;
 }
 
 const lastCounted = new Map<string, number>();
@@ -388,7 +435,7 @@ export function SlideToast<T>({ children, item, style }: { children: (item: T) =
   );
 }
 
-const partyColors = ["#d7bd57", "#15724f", "#7cc46a", "#e8713c"];
+const partyColors = ["#f5c542", "#128255", "#7cc46a", "#e8713c"];
 
 /** One burst of tumbling leaves behind a reward. Place inside a centred container. */
 export function LeafBurst({ colors = partyColors, count = 18 }: { colors?: string[]; count?: number }) {
@@ -562,6 +609,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center"
   },
+  chevron: {
+    alignItems: "center",
+    height: 24,
+    justifyContent: "center",
+    width: 24
+  },
+  chevronMark: {
+    borderBottomWidth: 3,
+    borderRadius: 1,
+    borderRightWidth: 3,
+    height: 11,
+    marginTop: -5,
+    transform: [{ rotate: "45deg" }],
+    width: 11
+  },
   gleam: {
     backgroundColor: "rgba(255,255,255,0.62)",
     bottom: -40,
@@ -572,12 +634,12 @@ const styles = StyleSheet.create({
   },
   gleamFrame: {
     ...StyleSheet.absoluteFillObject,
-    borderRadius: 6,
+    borderRadius: 12,
     overflow: "hidden"
   },
   knob: {
     backgroundColor: "#ffffff",
-    borderRadius: 8,
+    borderRadius: 18,
     height: 24,
     width: 24
   },
@@ -592,14 +654,14 @@ const styles = StyleSheet.create({
     minHeight: 0
   },
   switch: {
-    backgroundColor: "#c6d3cc",
-    borderRadius: 8,
+    backgroundColor: "#cfe3c8",
+    borderRadius: 18,
     height: 30,
     justifyContent: "center",
     paddingHorizontal: 3,
     width: 54
   },
   switchOn: {
-    backgroundColor: "#15724f"
+    backgroundColor: "#128255"
   }
 });

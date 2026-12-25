@@ -1,727 +1,403 @@
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Alert,
-  Animated,
-  BackHandler,
-  DimensionValue,
-  Easing,
-  Image,
-  ImageBackground,
-  LayoutChangeEvent,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View
-} from "react-native";
+import { Animated, Easing, GestureResponderEvent, Image, LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { createArcadeSeed, loadArcadeHighScore, saveArcadeHighScore, seededNumber } from "../../services/arcadeResultService";
+import { bubbleAimDirection, bubbleCellKey, bubbleCenter, bubbleColumns, bubbleDangerRow, bubbleFieldHeight, bubbleFieldWidth, bubbleNeighbors, bubblePathLength, bubbleRowHeight, bubbleShooter, connectedBubbles, sampleBubblePath, traceBubbleShot, type BubbleCell, type BubblePhase, type BubblePoint } from "../../services/bubbleField";
 import { arcadeSquadAssistForUser } from "../../services/bugSquadGameBalance";
+import { vibrate } from "../../services/feelPreferences";
+import { useI18n } from "../../services/i18n";
 import { playBugSound } from "../../services/soundService";
 import { ArcadeRunResult, User } from "../../types";
+import { Text } from "../AppText";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
+import { FloatingText, GameFrame, GameReady, GameResult, HudChip, Shake, Sparks, StepClock, gameArt, useGameLoop } from "./gameUi";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
 type GameState = "ready" | "result" | "running";
 type BubbleKind = "bee" | "beetle" | "dragonfly" | "firefly" | "ladybug" | "moth";
 type GridPower = "bomb" | "freeze";
-type GridBubble = { col: number; id: string; kind: BubbleKind; power?: GridPower; row: number };
-type Point = { x: number; y: number };
-type Shot = { bubbleKind: BubbleKind };
-type Projectile = { path: Point[]; shot: Shot; targetCell: { col: number; row: number }; durationMs: number };
+type GridBubble = BubbleCell & { id: string; kind: BubbleKind; power?: GridPower };
+type Shot = { cell: BubbleCell; kind: BubbleKind; path: BubblePoint[] };
+type Leaving = { bubbles: Array<GridBubble & { dropped: boolean }>; id: number; phase: BubblePhase };
 
-const columns = 8;
-const dangerRow = 10;
+const stepMs = 50;
 const maxDurationMs = 120000;
-const bubbleDiameterPct = 12.4;
-const bubbleRadiusPct = bubbleDiameterPct / 2;
-const shooter = { x: 50, y: 91 };
-const background = require("../../../assets/minigames/bubble-swarm/bubble-swarm-background.png");
+const shotSpeed = 26;
+const freezeMs = 6000;
+const background = require("../../../assets/garden/world_night.jpg");
+const foreground = require("../../../assets/games/rand_nacht.webp");
+const jar = require("../../../assets/garden/jar.png");
 const bubbleImages: Record<BubbleKind, number> = {
-  bee: require("../../../assets/minigames/bubble-swarm/bug-bubble-bee.png"),
-  beetle: require("../../../assets/minigames/bubble-swarm/bug-bubble-beetle.png"),
-  dragonfly: require("../../../assets/minigames/bubble-swarm/bug-bubble-dragonfly.png"),
-  firefly: require("../../../assets/minigames/bubble-swarm/bug-bubble-firefly.png"),
-  ladybug: require("../../../assets/minigames/bubble-swarm/bug-bubble-ladybug.png"),
-  moth: require("../../../assets/minigames/bubble-swarm/bug-bubble-moth.png")
+  bee: require("../../../assets/games/bubbel_geel.webp"),
+  beetle: require("../../../assets/games/bubbel_groen.webp"),
+  dragonfly: require("../../../assets/games/bubbel_blauw.webp"),
+  firefly: require("../../../assets/games/bubbel_roze.webp"),
+  ladybug: require("../../../assets/games/bubbel_rood.webp"),
+  moth: require("../../../assets/games/bubbel_paars.webp")
 };
-const allKinds = Object.keys(bubbleImages) as BubbleKind[];
+const bubbleColors: Record<BubbleKind, string> = { bee: "#ffc93a", beetle: "#5be36f", dragonfly: "#5da8ff", firefly: "#ff7fbf", ladybug: "#ff5a4d", moth: "#b27bff" };
+const allKinds: BubbleKind[] = ["bee", "beetle", "dragonfly", "firefly", "ladybug", "moth"];
 
 export function BubbleSwarmGame({ onBack, onResult, practice = false, ranked = false, seed, user }: Props) {
+  const { t } = useI18n();
   const squadAssist = useMemo(() => arcadeSquadAssistForUser(user), [user.activeBugSquad]);
   const [state, setState] = useState<GameState>("ready");
-  const [bestScore, setBestScore] = useState(0);
+  const [best, setBest] = useState(0);
   const [result, setResult] = useState<ArcadeRunResult | null>(null);
-  const [board, setBoard] = useState<GridBubble[]>(() => buildInitialBoard("preview"));
-  const [currentShot, setCurrentShot] = useState<Shot>({ bubbleKind: "ladybug" });
-  const [nextShot, setNextShot] = useState<Shot>({ bubbleKind: "bee" });
-  const [gridPhase, setGridPhase] = useState<0 | 1>(0);
-  const [projectile, setProjectile] = useState<Projectile | null>(null);
-  const [impact, setImpact] = useState<Point | null>(null);
-  const [aim, setAim] = useState<Point>({ x: 50, y: 32 });
-  const [fieldSize, setFieldSize] = useState({ height: 1, width: 1 });
-  const [score, setScore] = useState(0);
-  const [combo, setCombo] = useState(0);
-  const [misses, setMisses] = useState(0);
-  const [pressureSeconds, setPressureSeconds] = useState(8);
-  const [freezeSeconds, setFreezeSeconds] = useState(0);
-  const boardRef = useRef<GridBubble[]>(board);
-  const gridPhaseRef = useRef<0 | 1>(0);
-  const seedRef = useRef(createArcadeSeed("bubble_swarm", user.uid));
-  const shotRef = useRef(0);
-  const bubbleIdRef = useRef(100);
-  const scoreRef = useRef(0);
-  const comboRef = useRef(0);
-  const maxComboRef = useRef(0);
-  const missesRef = useRef(0);
-  const poppedRef = useRef(0);
-  const startAtRef = useRef(0);
-  const nextPressureAtRef = useRef(0);
-  const freezeUntilRef = useRef(0);
-  const resolutionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const finishedRef = useRef(false);
-  const shootingRef = useRef(false);
-  const projectileProgress = useRef(new Animated.Value(0)).current;
+  const [field, setField] = useState({ height: 0, width: 0 });
+  const [aim, setAim] = useState<BubblePoint>({ x: 0, y: -1 });
+  const [shot, setShot] = useState<Shot | null>(null);
+  const [leaving, setLeaving] = useState<Leaving[]>([]);
+  const [popup, setPopup] = useState<{ id: number; text: string; x: number; y: number } | null>(null);
+  const [, redraw] = useState(0);
+  const game = useRef(newGame("preview")).current;
+  const clock = useRef(new StepClock()).current;
+  const flight = useRef(new Animated.Value(0)).current;
+  const serial = useRef(0);
 
   useEffect(() => {
     let active = true;
-    void loadArcadeHighScore(user.uid, "bubble_swarm").then((value) => active && setBestScore(value));
+    void loadArcadeHighScore(user.uid, "bubble_swarm").then((value) => active && setBest(value));
     return () => { active = false; };
   }, [user.uid]);
 
   useEffect(() => {
-    if (state !== "running") return;
-    const interval = setInterval(tickPressure, 250);
-    return () => clearInterval(interval);
-  }, [state]);
-
-  useEffect(() => {
-    if (!projectile) {
-      projectileProgress.stopAnimation();
-      projectileProgress.setValue(0);
-      return;
-    }
-    projectileProgress.setValue(0);
-    const animation = Animated.timing(projectileProgress, {
-      duration: projectile.durationMs,
-      easing: Easing.linear,
-      toValue: 1,
-      useNativeDriver: Platform.OS !== "web"
-    });
-    animation.start(({ finished }) => { if (finished) resolveShot(projectile); });
+    if (!shot) return;
+    flight.setValue(0);
+    const animation = Animated.timing(flight, { duration: Math.max(140, (bubblePathLength(shot.path) / shotSpeed) * 1000), easing: Easing.linear, isInteraction: false, toValue: 1, useNativeDriver: true });
+    animation.start(({ finished }) => { if (finished) landShot(shot); });
     return () => animation.stop();
-  }, [projectile]);
+  }, [shot]);
 
-  useEffect(() => () => {
-    if (resolutionTimerRef.current) clearTimeout(resolutionTimerRef.current);
-  }, []);
+  useGameLoop(stepMs, state === "running", () => {
+    const now = clock.tick(stepMs);
+    if (game.over) return;
+    if (now >= maxDurationMs) finish();
+    else if (now >= game.nextRowAt && !game.shooting) pushRow();
+  }, () => {
+    const second = Math.ceil((game.nextRowAt - clock.now()) / 1000);
+    if (second !== game.shownSecond) {
+      game.shownSecond = second;
+      redraw((value) => value + 1);
+    }
+  });
 
-  useEffect(() => {
-    if (practice || state === "result") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
-    return () => subscription.remove();
-  }, [practice, state]);
+  const unit = Math.min(field.width / bubbleFieldWidth, field.height / bubbleFieldHeight);
+  const originX = (field.width - unit * bubbleFieldWidth) / 2;
+  const originY = Math.max(0, (field.height - unit * bubbleFieldHeight) / 2);
+  const frozenSeconds = Math.max(0, Math.ceil((game.freezeUntil - clock.now()) / 1000));
+  const rowSeconds = Math.max(0, Math.ceil((game.nextRowAt - clock.now()) / 1000));
+  const elapsed = clock.now();
+  const preview = state === "running" && !shot ? traceBubbleShot(game.board, aim, game.phase) : null;
 
   function start() {
     const runSeed = seed ?? createArcadeSeed("bubble_swarm", `${user.uid}:${Date.now()}`);
-    const initial = buildInitialBoard(runSeed);
-    seedRef.current = runSeed;
-    boardRef.current = initial;
-    gridPhaseRef.current = 0;
-    shotRef.current = 0;
-    bubbleIdRef.current = 100;
-    scoreRef.current = 0;
-    comboRef.current = 0;
-    maxComboRef.current = 0;
-    missesRef.current = 0;
-    poppedRef.current = 0;
-    startAtRef.current = Date.now();
-    nextPressureAtRef.current = Date.now() + pressureDelay(0);
-    finishedRef.current = false;
-    shootingRef.current = false;
-    freezeUntilRef.current = 0;
-    const first = nextShotKind(runSeed, 0, 0);
-    const second = nextShotKind(runSeed, 1, 0);
-    setBoard(initial);
-    setGridPhase(0);
-    setCurrentShot(first);
-    setNextShot(second);
-    setProjectile(null);
-    setImpact(null);
-    setAim({ x: 50, y: 32 });
-    setScore(0);
-    setCombo(0);
-    setMisses(0);
-    setPressureSeconds(Math.ceil(pressureDelay(0) / 1000));
-    setFreezeSeconds(0);
+    Object.assign(game, newGame(runSeed));
+    clock.restart();
+    setAim({ x: 0, y: -1 });
+    setShot(null);
+    setLeaving([]);
+    setPopup(null);
     setResult(null);
     setState("running");
     playBugSound("arcade_start");
   }
 
-  function tickPressure() {
-    if (finishedRef.current) return;
-    const now = Date.now();
-    const elapsed = now - startAtRef.current;
-    if (elapsed >= maxDurationMs) {
-      finish();
-      return;
-    }
-    const frozen = freezeUntilRef.current > now;
-    setFreezeSeconds(frozen ? Math.ceil((freezeUntilRef.current - now) / 1000) : 0);
-    setPressureSeconds(Math.max(0, Math.ceil((nextPressureAtRef.current - now) / 1000)));
-    if (frozen) return;
-    if (now >= nextPressureAtRef.current && !shootingRef.current) pushPressureRow(elapsed);
-  }
-
-  function pushPressureRow(elapsed: number) {
-    const shifted = boardRef.current.map((bubble) => ({ ...bubble, row: bubble.row + 1 }));
-    const nextPhase = (gridPhaseRef.current === 0 ? 1 : 0) as 0 | 1;
-    const kindCount = activeKindCount(elapsed);
-    const incoming = Array.from({ length: columns }, (_, col) => ({
-      col,
-      id: `pressure-${bubbleIdRef.current++}`,
-      kind: allKinds[Math.floor(seededNumber(seedRef.current, bubbleIdRef.current * 7) * kindCount)],
-      power: incomingGridPower(seedRef.current, bubbleIdRef.current),
-      row: 0
-    }));
-    const nextBoard = [...shifted, ...incoming];
-    boardRef.current = nextBoard;
-    gridPhaseRef.current = nextPhase;
-    setBoard(nextBoard);
-    setGridPhase(nextPhase);
-    missesRef.current = 0;
-    comboRef.current = 0;
-    setMisses(0);
-    setCombo(0);
-    nextPressureAtRef.current = Date.now() + pressureDelay(elapsed);
-    setPressureSeconds(Math.ceil(pressureDelay(elapsed) / 1000));
-    playBugSound("arcade_hit");
-    if (nextBoard.some((bubble) => bubble.row >= dangerRow)) finish();
-  }
-
-  function updateAim(locationX: number, locationY: number) {
-    if (state !== "running" || shootingRef.current) return;
-    setAim({
-      x: clamp((locationX / fieldSize.width) * 100, 5, 95),
-      y: clamp((locationY / fieldSize.height) * 100, 7, 80)
+  function pushRow() {
+    const now = clock.now();
+    const count = activeKindCount(now);
+    const incoming: GridBubble[] = Array.from({ length: bubbleColumns }, (_, col) => {
+      game.serial += 1;
+      return { col, id: `row-${game.serial}`, kind: allKinds[Math.floor(seededNumber(game.seed, game.serial * 7) * count)], power: incomingPower(game.seed, game.serial), row: 0 };
     });
+    game.phase = game.phase ? 0 : 1;
+    game.board = [...incoming, ...game.board.map((bubble) => ({ ...bubble, row: bubble.row + 1 }))];
+    game.misses = 0;
+    game.combo = 0;
+    game.pushes += 1;
+    game.nextRowAt = now + rowDelay(now);
+    playBugSound("arcade_hit");
+    if (game.board.some((bubble) => bubble.row >= bubbleDangerRow)) finish();
+    redraw((value) => value + 1);
   }
 
-  function shoot() {
-    if (state !== "running" || shootingRef.current || finishedRef.current) return;
-    const targetCell = selectTargetCell(boardRef.current, aim, gridPhaseRef.current);
-    if (!targetCell) return;
-    const target = gridPoint(targetCell.row, targetCell.col, gridPhaseRef.current);
-    const tracedPath = traceShotPath(shooter, aim, target.y);
-    const path = [...tracedPath.slice(0, -1), target];
-    shootingRef.current = true;
-    setProjectile({ durationMs: Math.max(450, Math.round(pathLength(path) * 9)), path, shot: currentShot, targetCell });
+  function aimAt(event: GestureResponderEvent) {
+    if (state !== "running" || !unit) return;
+    const { locationX, locationY } = event.nativeEvent;
+    setAim(bubbleAimDirection({ x: (locationX - originX) / unit, y: (locationY - originY) / unit }));
+  }
+
+  function shoot(event: GestureResponderEvent) {
+    if (state !== "running" || game.shooting || game.over || !unit) return;
+    const { locationX, locationY } = event.nativeEvent;
+    const direction = bubbleAimDirection({ x: (locationX - originX) / unit, y: (locationY - originY) / unit });
+    setAim(direction);
+    game.shooting = true;
+    setShot({ ...traceBubbleShot(game.board, direction, game.phase), kind: game.current });
     playBugSound("arcade_tap");
   }
 
-  function resolveShot(nextProjectile: Projectile) {
-    if (finishedRef.current || !shootingRef.current) return;
-    setImpact(nextProjectile.path[nextProjectile.path.length - 1] ?? shooter);
-    resolutionTimerRef.current = setTimeout(() => applyShotResolution(nextProjectile), 180);
-  }
-
-  function applyShotResolution(nextProjectile: Projectile) {
-    const { shot, targetCell } = nextProjectile;
-    const placed: GridBubble = { ...targetCell, id: `shot-${bubbleIdRef.current++}`, kind: shot.bubbleKind };
-    let nextBoard = [...boardRef.current, placed];
-    const cluster = connectedCluster(nextBoard, placed, (candidate) => candidate.kind === shot.bubbleKind, gridPhaseRef.current);
-    let removed = 0;
-    let dropped = 0;
-
-    if (cluster.length >= 3) {
-      const matchedIds = new Set(cluster.map((bubble) => bubble.id));
-      const poweredMatches = cluster.filter((bubble) => bubble.power);
-      poweredMatches.filter((bubble) => bubble.power === "bomb").forEach((bubble) => {
-        const blastCells = [bubble, ...neighborCells(bubble.row, bubble.col, gridPhaseRef.current)];
-        nextBoard.filter((candidate) => blastCells.some((cell) => cellKey(cell) === cellKey(candidate))).forEach((candidate) => matchedIds.add(candidate.id));
-      });
-      const cleared = nextBoard.filter((bubble) => matchedIds.has(bubble.id));
-      nextBoard = nextBoard.filter((bubble) => !matchedIds.has(bubble.id));
-      removed = cleared.length;
-      if (cleared.some((bubble) => bubble.power === "freeze")) {
-        freezeUntilRef.current = Math.max(freezeUntilRef.current, Date.now() + 6000);
-        nextPressureAtRef.current = Math.max(nextPressureAtRef.current, Date.now()) + 6000;
-        setFreezeSeconds(6);
-      }
-      const supportedIds = supportedBubbleIds(nextBoard, gridPhaseRef.current);
-      const beforeDrop = nextBoard.length;
-      nextBoard = nextBoard.filter((bubble) => supportedIds.has(bubble.id));
-      dropped = beforeDrop - nextBoard.length;
-      comboRef.current += 1;
-      maxComboRef.current = Math.max(maxComboRef.current, comboRef.current);
-      missesRef.current = Math.max(0, missesRef.current - 1);
-      const gained = removed * 35 + dropped * 60 + Math.max(0, comboRef.current - 1) * 45;
-      scoreRef.current += gained;
-      poppedRef.current += removed + dropped;
-      setScore(scoreRef.current);
-      setCombo(comboRef.current);
-      setMisses(missesRef.current);
-      playBugSound(poweredMatches.length ? "arcade_hit" : "arcade_pickup");
-    } else {
-      comboRef.current = 0;
-      missesRef.current += 1;
-      setCombo(0);
-      setMisses(missesRef.current);
+  function landShot(landed: Shot) {
+    if (game.over) return;
+    const now = clock.now();
+    game.serial += 1;
+    const placed: GridBubble = { ...landed.cell, id: `shot-${game.serial}`, kind: landed.kind };
+    const board = [...game.board, placed];
+    const cluster = connectedBubbles(board, [placed], game.phase, (bubble) => bubble.kind === landed.kind);
+    if (cluster.length >= 3) popCluster(board, cluster, placed);
+    else {
+      game.board = board;
+      game.combo = 0;
+      game.misses += 1;
       playBugSound("arcade_build");
     }
+    game.shots += 1;
+    game.current = game.next;
+    game.next = shotKind(game.seed, game.shots + 1, now);
+    game.shooting = false;
+    setShot(null);
+    if (game.board.some((bubble) => bubble.row >= bubbleDangerRow)) finish();
+    else if (!game.board.length || game.misses >= missLimit(now)) pushRow();
+    redraw((value) => value + 1);
+  }
 
-    boardRef.current = nextBoard;
-    setBoard(nextBoard);
-    shotRef.current += 1;
-    const elapsed = Date.now() - startAtRef.current;
-    const following = nextShotKind(seedRef.current, shotRef.current + 1, elapsed);
-    setCurrentShot(nextShot);
-    setNextShot(following);
-    setProjectile(null);
-    setImpact(null);
-    shootingRef.current = false;
-
-    if (nextBoard.some((bubble) => bubble.row >= dangerRow)) {
-      finish();
-    } else if (missesRef.current >= missLimit(elapsed)) {
-      pushPressureRow(elapsed);
+  function popCluster(board: GridBubble[], cluster: GridBubble[], placed: GridBubble) {
+    const popped = new Set(cluster);
+    const blasted = new Set(cluster.filter((bubble) => bubble.power === "bomb").flatMap((bubble) => bubbleNeighbors(bubble, game.phase).map(bubbleCellKey)));
+    board.forEach((bubble) => { if (blasted.has(bubbleCellKey(bubble))) popped.add(bubble); });
+    const left = board.filter((bubble) => !popped.has(bubble));
+    const held = new Set(connectedBubbles(left, left.filter((bubble) => bubble.row === 0), game.phase));
+    const dropped = left.filter((bubble) => !held.has(bubble));
+    if ([...popped].some((bubble) => bubble.power === "freeze")) {
+      game.freezeUntil = Math.max(game.freezeUntil, clock.now()) + freezeMs;
+      game.nextRowAt = Math.max(game.nextRowAt, clock.now()) + freezeMs;
     }
+    game.board = [...held];
+    game.combo += 1;
+    game.maxCombo = Math.max(game.maxCombo, game.combo);
+    game.misses = Math.max(0, game.misses - 1);
+    const gained = popped.size * 35 + dropped.length * 60 + (game.combo - 1) * 45;
+    game.score += gained;
+    game.cleared += popped.size + dropped.length;
+    const id = serial.current += 1;
+    const center = bubbleCenter(placed, game.phase);
+    setLeaving((current) => [...current.slice(-2), { bubbles: [...[...popped].map((bubble) => ({ ...bubble, dropped: false })), ...dropped.map((bubble) => ({ ...bubble, dropped: true }))], id, phase: game.phase }]);
+    setPopup({ id, text: game.combo > 1 ? `+${gained}  x${game.combo}` : `+${gained}`, x: originX + center.x * unit, y: originY + center.y * unit });
+    setTimeout(() => setLeaving((current) => current.filter((group) => group.id !== id)), 720);
+    vibrate("success");
+    playBugSound(blasted.size ? "arcade_hit" : "arcade_pickup");
   }
 
   function finish() {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    shootingRef.current = false;
-    const durationMs = Math.min(maxDurationMs, Math.max(0, Date.now() - startAtRef.current));
-    const finalScore = Math.min(50000, Math.max(1, Math.round(scoreRef.current + poppedRef.current * 4 + maxComboRef.current * 30)));
+    if (game.over) return;
+    game.over = true;
+    const score = Math.min(50000, Math.max(1, Math.round(game.score + game.cleared * 4 + game.maxCombo * 30)));
     playBugSound("arcade_finish");
-    const highScorePromise = practice ? Promise.resolve(bestScore) : saveArcadeHighScore(user.uid, "bubble_swarm", finalScore);
-    void highScorePromise.then((highScore) => {
-      const nextResult: ArcadeRunResult = {
-        combo: maxComboRef.current,
-        durationMs,
-        hits: shotRef.current,
-        localHighScore: highScore,
-        mode: "bubble_swarm",
-        pickups: poppedRef.current,
-        score: finalScore,
-        streak: maxComboRef.current,
-        timestamp: new Date().toISOString()
-      };
-      if (!practice) setBestScore(highScore);
+    void (practice ? Promise.resolve(best) : saveArcadeHighScore(user.uid, "bubble_swarm", score)).then((highScore) => {
+      const nextResult: ArcadeRunResult = { combo: game.maxCombo, durationMs: Math.min(maxDurationMs, clock.now()), hits: game.shots, localHighScore: highScore, mode: "bubble_swarm", pickups: game.cleared, score, streak: game.maxCombo, timestamp: new Date().toISOString() };
+      if (!practice) setBest(highScore);
       setResult(nextResult);
       setState("result");
       onResult?.(nextResult);
     });
   }
 
-  function back() {
-    if (!practice && state !== "result") return;
-    if (practice) {
-      onBack();
-      return;
-    }
-    if (state === "running") {
-      Alert.alert("Leave Bubble Swarm?", "Your solo score is only saved after game over.", [
-        { text: "Keep playing", style: "cancel" },
-        { text: "Leave", style: "destructive", onPress: onBack }
-      ]);
-      return;
-    }
-    onBack();
-  }
-
-  function onLayout(event: LayoutChangeEvent) {
-    const { height, width } = event.nativeEvent.layout;
-    setFieldSize({ height: Math.max(1, height), width: Math.max(1, width) });
-  }
-
-  const elapsed = state === "running" ? Date.now() - startAtRef.current : 0;
-  const remainingMisses = Math.max(0, missLimit(elapsed) - misses);
-  const previewTargetCell = selectTargetCell(board, aim, gridPhase);
-  const previewPath = previewTargetCell
-    ? pathToTarget(aim, previewTargetCell, gridPhase)
-    : [shooter, aim];
-  const projectileTransform = projectile ? animatedPathTransform(projectile.path, projectileProgress, fieldSize) : null;
+  const place = (point: BubblePoint) => ({ left: originX + (point.x - 0.5) * unit, top: originY + (point.y - 0.5) * unit });
+  const lowest = game.board.reduce((row, bubble) => Math.max(row, bubble.row), 0);
 
   return (
-    <View style={styles.shell}>
-      <View style={styles.header}>
-        <View><Text style={styles.title}>Bubble Swarm</Text><Text style={styles.meta}>Best score: {bestScore}</Text></View>
-        {(practice || state === "result") && <Pressable accessibilityLabel="Close Bubble Swarm" testID="bubble-swarm-close" style={styles.closeButton} onPress={back}><Text style={styles.closeText}>x</Text></Pressable>}
-      </View>
-      {state === "ready" && <Ready onStart={start} />}
-      {state === "running" && (
-        <View style={styles.game}>
-          <View style={styles.hud}>
-            <HudChip label={`${score} pt`} />
-            <HudChip active={combo > 1} label={combo > 1 ? `Chain x${combo}` : `${remainingMisses} safe shots`} />
-            <HudChip active={freezeSeconds > 0 || pressureSeconds <= 5} label={freezeSeconds > 0 ? `FROZEN ${freezeSeconds}s` : `Swarm ${pressureSeconds}s`} />
-          </View>
-          <ImageBackground resizeMode="cover" source={background} style={styles.background}>
-            <View style={styles.backgroundShade} />
-            <View
-              accessibilityLabel="Bubble Swarm playfield"
-              testID="bubble-swarm-playfield"
-              onLayout={onLayout}
-              onMoveShouldSetResponder={() => true}
-              onResponderGrant={(event) => updateAim(event.nativeEvent.locationX, event.nativeEvent.locationY)}
-              onResponderMove={(event) => updateAim(event.nativeEvent.locationX, event.nativeEvent.locationY)}
-              onResponderRelease={shoot}
-              onStartShouldSetResponder={() => true}
-              style={styles.playfield}
-            >
-              <View style={styles.dangerLine}><Text style={styles.dangerText}>DANGER</Text></View>
-              {!projectile && samplePath(previewPath, 18).map((point, index) => (
-                <View key={`aim-${index}`} pointerEvents="none" style={[styles.aimDot, { left: `${point.x}%`, top: `${point.y}%` }]} />
-              ))}
-              {board.map((bubble) => <Bubble key={bubble.id} bubble={bubble} fieldSize={fieldSize} phase={gridPhase} size={fieldSize.width * bubbleDiameterPct / 100} />)}
-              {impact && <View pointerEvents="none" style={[styles.impactRing, { left: `${impact.x}%`, top: `${impact.y}%` }]} />}
-              {projectile && projectileTransform && (
-                <Animated.Image
-                  source={bubbleImages[projectile.shot.bubbleKind]}
-                  style={[
-                    styles.projectile,
-                    {
-                      height: fieldSize.width * bubbleDiameterPct / 100,
-                      left: `${shooter.x - bubbleRadiusPct}%`,
-                      top: `${shooter.y - bubbleRadiusPct}%`,
-                      width: fieldSize.width * bubbleDiameterPct / 100,
-                      transform: projectileTransform
-                    }
-                  ]}
-                />
-              )}
-              <View pointerEvents="none" style={styles.squadOverlay}><ArcadeSquadAssist compact label={`Squad ${squadAssist.activeCount}/3`} user={user} /></View>
-              <View pointerEvents="none" style={styles.launcher}>
-                <Text style={styles.nextLabel}>NEXT</Text>
-                <Image source={bubbleImages[nextShot.bubbleKind]} style={styles.nextBubble} />
-                {!projectile && <Image source={bubbleImages[currentShot.bubbleKind]} style={styles.currentBubble} />}
-                <View style={styles.launcherBase} />
-              </View>
-              <View pointerEvents="none" style={styles.controlHint}><Text style={styles.controlHintText}>Drag to aim - release to shoot</Text></View>
-            </View>
-          </ImageBackground>
-        </View>
+    <GameFrame best={best} onBack={onBack} practice={practice} state={state} title={t("arcade.bubbleSwarm.title")}>
+      {state === "ready" && (
+        <GameReady
+          background={background}
+          hero={<View style={styles.heroRow}>{(["ladybug", "bee", "moth"] as BubbleKind[]).map((kind, index) => <Image key={kind} source={bubbleImages[kind]} style={[styles.heroBubble, index === 1 && styles.heroRaised]} />)}</View>}
+          onStart={start}
+          testID="bubble-swarm-start"
+          tips={[{ icon: bubbleImages.ladybug, text: t("game.bubble.tip1") }, { icon: gameArt.bom, text: t("game.bubble.tip2") }, { icon: gameArt.ijs, text: t("game.bubble.tip3") }]}
+          title={t("game.bubble.goal")}
+        />
       )}
-      {state === "result" && result && <Result onBack={onBack} onRetry={start} ranked={ranked} result={result} />}
-    </View>
+      {state === "running" && (
+        <Shake hits={game.pushes} style={styles.game}>
+          <Image fadeDuration={0} resizeMode="cover" source={background} style={styles.background} />
+          <LinearGradient colors={["rgba(3,18,30,0.72)", "rgba(3,18,30,0.5)", "rgba(3,18,30,0.1)"]} style={StyleSheet.absoluteFill} />
+          <View style={styles.hud}>
+            <HudChip icon={gameArt.munt} label={String(game.score)} />
+            <HudChip hot={game.combo > 1} label={game.combo > 1 ? t("game.chain", { count: game.combo }) : t("game.bubble.misses", { count: Math.max(0, missLimit(elapsed) - game.misses) })} />
+            <HudChip hot={frozenSeconds > 0 || rowSeconds <= 3} icon={frozenSeconds > 0 ? gameArt.ijs : undefined} label={t("game.bubble.row", { seconds: rowSeconds })} />
+          </View>
+          <View
+            accessibilityLabel={t("arcade.bubbleSwarm.title")}
+            onLayout={(event: LayoutChangeEvent) => setField({ height: event.nativeEvent.layout.height, width: event.nativeEvent.layout.width })}
+            onMoveShouldSetResponder={() => true}
+            onResponderGrant={aimAt}
+            onResponderMove={aimAt}
+            onResponderRelease={shoot}
+            onResponderTerminationRequest={() => false}
+            onStartShouldSetResponder={() => true}
+            style={styles.field}
+            testID="bubble-swarm-playfield"
+          >
+            {unit > 0 && (
+              // Nothing inside may catch the finger, or the aim would jump to the coordinates of that child.
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                <View style={[styles.danger, lowest >= bubbleDangerRow - 2 && styles.dangerNear, { top: originY + (bubbleDangerRow * bubbleRowHeight) * unit }]} />
+                {preview && sampleBubblePath(preview.path, 0.55).map((point, index) => {
+                  const size = Math.max(5, 11 - index * 0.35);
+                  return <View key={index} style={[styles.aimDot, { backgroundColor: bubbleColors[game.current], borderRadius: size, height: size, left: originX + point.x * unit - size / 2, opacity: Math.max(0.35, 1 - index * 0.035), top: originY + point.y * unit - size / 2, width: size }]} />;
+                })}
+                {preview && <View style={[styles.ghost, place(bubbleCenter(preview.cell, game.phase)), { borderColor: bubbleColors[game.current], borderRadius: unit, height: unit, width: unit }]} />}
+                {game.board.map((bubble) => <Bubble key={bubble.id} bubble={bubble} place={place(bubbleCenter(bubble, game.phase))} size={unit} />)}
+                {leaving.flatMap((group) => group.bubbles.map((bubble, index) => <LeavingBubble key={`${group.id}-${bubble.id}`} bubble={bubble} delay={bubble.dropped ? 60 + index * 12 : index * 26} place={place(bubbleCenter(bubble, group.phase))} size={unit} />))}
+                {leaving.slice(-1).map((group) => { const at = bubbleCenter(group.bubbles[0], group.phase); return <Sparks key={group.id} color={bubbleColors[group.bubbles[0].kind]} count={12} reach={unit * 1.9} x={originX + at.x * unit} y={originY + at.y * unit} />; })}
+                {popup && <FloatingText key={popup.id} x={popup.x} y={popup.y}>{popup.text}</FloatingText>}
+                <Image fadeDuration={0} resizeMode="stretch" source={foreground} style={[styles.foreground, { height: field.width * 0.377, width: field.width }]} />
+                <Image source={jar} style={{ height: unit * 1.95, left: originX + (bubbleShooter.x - 0.84) * unit, position: "absolute", top: originY + (bubbleShooter.y - 0.95) * unit, width: unit * 1.68 }} />
+                {!shot && <ReadyBubble key={`${game.shots}`} kind={game.current} place={place(bubbleShooter)} size={unit} />}
+                <View style={[styles.next, { left: originX + unit * 0.35, top: originY + (bubbleShooter.y - 0.55) * unit }]}>
+                  <Image source={bubbleImages[game.next]} style={{ height: unit * 0.8, width: unit * 0.8 }} />
+                  <Text style={styles.nextText}>{t("game.next")}</Text>
+                </View>
+                {shot && <FlyingBubble flight={flight} kind={shot.kind} path={shot.path} place={place(bubbleShooter)} unit={unit} />}
+              </View>
+            )}
+            <View pointerEvents="none" style={styles.squad}><ArcadeSquadAssist compact label={`${squadAssist.activeCount}/3`} user={user} /></View>
+          </View>
+        </Shake>
+      )}
+      {state === "result" && result && (
+        <GameResult
+          background={background}
+          facts={[{ icon: bubbleImages.bee, text: t("game.bubble.cleared", { count: result.pickups }) }, { icon: gameArt.bliksem, text: t("game.chain", { count: result.combo }) }]}
+          onBack={onBack}
+          onRetry={start}
+          ranked={ranked}
+          result={result}
+        />
+      )}
+    </GameFrame>
   );
 }
 
-function Ready({ onStart }: { onStart: () => void }) {
-  return (
-    <ImageBackground resizeMode="cover" source={background} style={styles.readyBackground}>
-      <View style={styles.readyShade} />
-      <View style={styles.panel}>
-        <View style={styles.heroBubbles}>
-          <Image source={bubbleImages.ladybug} style={styles.heroBubble} />
-          <Image source={bubbleImages.bee} style={[styles.heroBubble, styles.heroBubbleRaised]} />
-          <Image source={bubbleImages.moth} style={styles.heroBubble} />
-        </View>
-        <Text style={styles.panelTitle}>Hold back the swarm</Text>
-        <Text style={styles.body}>Drag to aim and release to shoot. Match 3 bug bubbles, clear marked Bomb and Freeze bubbles, and build chains before the swarm reaches the danger line.</Text>
-        <View style={styles.difficultyRow}>
-          <Text style={styles.difficultyChip}>Faster pressure</Text>
-          <Text style={styles.difficultyChip}>More bug colors</Text>
-          <Text style={styles.difficultyChip}>120-second peak</Text>
-        </View>
-        <Pressable accessibilityLabel="Start Bubble Swarm" testID="bubble-swarm-start" style={styles.primaryButton} onPress={onStart}><Text style={styles.primaryText}>Start solo run</Text></Pressable>
-      </View>
-    </ImageBackground>
-  );
-}
-
-function Result({ onBack, onRetry, ranked, result }: { onBack: () => void; onRetry: () => void; ranked: boolean; result: ArcadeRunResult }) {
-  return (
-    <ImageBackground resizeMode="cover" source={background} style={styles.resultBackground}>
-      <View style={styles.readyShade} />
-      <View style={styles.panel}>
-        <Text style={styles.panelTitle}>The swarm broke through</Text>
-        <Text style={styles.score}>{result.score}</Text>
-        <Text style={styles.body}>{result.pickups} bubbles cleared - Best chain x{result.combo} - Best score {result.localHighScore}</Text>
-        {!ranked && <Pressable style={styles.primaryButton} onPress={onRetry}><Text style={styles.primaryText}>Play again</Text></Pressable>}
-        <Pressable style={ranked ? styles.primaryButton : styles.secondaryButton} onPress={onBack}><Text style={ranked ? styles.primaryText : styles.secondaryText}>Back to Arena</Text></Pressable>
-      </View>
-    </ImageBackground>
-  );
-}
-
-function Bubble({ bubble, fieldSize, phase, size }: { bubble: GridBubble; fieldSize: { height: number; width: number }; phase: 0 | 1; size: number }) {
-  const point = gridPoint(bubble.row, bubble.col, phase);
-  const target = { x: fieldSize.width * (point.x - bubbleRadiusPct) / 100, y: fieldSize.height * (point.y - bubbleRadiusPct) / 100 };
-  const position = useRef(new Animated.ValueXY(target)).current;
+const Bubble = React.memo(function Bubble({ bubble, place, size }: { bubble: GridBubble; place: { left: number; top: number }; size: number }) {
+  const position = useRef(new Animated.ValueXY({ x: place.left, y: bubble.id.startsWith("row") ? place.top - size : place.top })).current;
+  const scale = useRef(new Animated.Value(bubble.id.startsWith("shot") ? 1.18 : 1)).current;
   useEffect(() => {
-    const animation = Animated.timing(position, { duration: 240, easing: Easing.out(Easing.cubic), toValue: target, useNativeDriver: false });
+    Animated.spring(scale, { friction: 4, isInteraction: false, tension: 190, toValue: 1, useNativeDriver: true }).start();
+  }, [scale]);
+  useEffect(() => {
+    const animation = Animated.timing(position, { duration: 240, easing: Easing.out(Easing.cubic), isInteraction: false, toValue: { x: place.left, y: place.top }, useNativeDriver: true });
     animation.start();
     return () => animation.stop();
-  }, [target.x, target.y]);
+  }, [place.left, place.top, position]);
   return (
-    <Animated.View pointerEvents="none" style={[styles.bubble, { height: size, left: position.x, top: position.y, width: size }]}>
-      <Image source={bubbleImages[bubble.kind]} style={styles.bubbleImage} />
-      {bubble.power && <View style={[styles.gridPower, bubble.power === "freeze" && styles.gridPowerFreeze]}><Text style={styles.gridPowerText}>{bubble.power === "bomb" ? "B" : "F"}</Text></View>}
+    <Animated.View style={[styles.bubble, { height: size, transform: [{ translateX: position.x }, { translateY: position.y }, { scale }], width: size }]}>
+      <Image fadeDuration={0} source={bubbleImages[bubble.kind]} style={styles.fill} />
+      {bubble.power && <Image source={bubble.power === "bomb" ? gameArt.bom : gameArt.ijs} style={[styles.power, { height: size * 0.6, width: size * 0.6 }]} />}
+    </Animated.View>
+  );
+}, (before, after) => before.bubble.id === after.bubble.id && before.size === after.size && before.place.left === after.place.left && before.place.top === after.place.top);
+
+/** Popped bubbles burst, loose ones fall out of the tree. */
+function LeavingBubble({ bubble, delay, place, size }: { bubble: GridBubble & { dropped: boolean }; delay: number; place: { left: number; top: number }; size: number }) {
+  const value = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const animation = Animated.timing(value, { delay, duration: bubble.dropped ? 560 : 190, easing: bubble.dropped ? Easing.in(Easing.quad) : Easing.out(Easing.quad), isInteraction: false, toValue: 1, useNativeDriver: true });
+    animation.start();
+    return () => animation.stop();
+  }, [bubble.dropped, delay, value]);
+  return (
+    <Animated.View
+      style={[styles.bubble, {
+        height: size,
+        left: place.left,
+        opacity: value.interpolate({ inputRange: [0, bubble.dropped ? 0.8 : 0.4, 1], outputRange: [1, 1, 0] }),
+        top: place.top,
+        transform: bubble.dropped
+          ? [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [0, size * 7] }) }, { rotate: value.interpolate({ inputRange: [0, 1], outputRange: ["0deg", bubble.col % 2 ? "160deg" : "-160deg"] }) }]
+          : [{ scale: value.interpolate({ inputRange: [0, 1], outputRange: [1, 1.7] }) }],
+        width: size
+      }]}
+    >
+      <Image fadeDuration={0} source={bubbleImages[bubble.kind]} style={styles.fill} />
     </Animated.View>
   );
 }
 
-function HudChip({ active = false, label }: { active?: boolean; label: string }) {
-  return <View style={[styles.hudChip, active && styles.hudChipActive]}><Text style={styles.hudText}>{label}</Text></View>;
+function ReadyBubble({ kind, place, size }: { kind: BubbleKind; place: { left: number; top: number }; size: number }) {
+  const value = useRef(new Animated.Value(0.3)).current;
+  useEffect(() => {
+    Animated.spring(value, { friction: 5, isInteraction: false, tension: 170, toValue: 1, useNativeDriver: true }).start();
+  }, [value]);
+  return <Animated.Image fadeDuration={0} source={bubbleImages[kind]} style={[styles.bubble, place, { height: size, transform: [{ scale: value }], width: size }]} />;
 }
 
-function buildInitialBoard(seed: string) {
-  const bubbles: GridBubble[] = [];
-  for (let row = 0; row < 4; row += 1) {
-    for (let col = 0; col < columns; col += 1) {
-      const kind = allKinds[(col + row * 2 + Math.floor(seededNumber(seed, row * columns + col) * 2)) % 4];
-      const power = row === 2 && col === Math.floor(seededNumber(seed, 810) * columns)
-        ? "bomb"
-        : row === 3 && col === Math.floor(seededNumber(seed, 820) * columns) ? "freeze" : undefined;
-      bubbles.push({ col, id: `initial-${row}-${col}`, kind, power, row });
-    }
-  }
-  return bubbles;
-}
-
-function nextShotKind(seed: string, shot: number, elapsed: number): Shot {
-  const count = activeKindCount(elapsed);
-  const bubbleKind = allKinds[Math.floor(seededNumber(seed, 500 + shot * 11) * count)];
-  return { bubbleKind };
-}
-
-function incomingGridPower(seed: string, serial: number): GridPower | undefined {
-  const roll = seededNumber(seed, 1100 + serial * 13);
-  if (roll > 0.965) return "bomb";
-  if (roll > 0.93) return "freeze";
-  return undefined;
-}
-
-function activeKindCount(elapsed: number) {
-  if (elapsed >= 55000) return 6;
-  if (elapsed >= 28000) return 5;
-  return 4;
-}
-
-function pressureDelay(elapsed: number) {
-  return clamp(8000 - Math.floor(elapsed / 20000) * 700, 4500, 8000);
-}
-
-function missLimit(elapsed: number) {
-  if (elapsed >= 80000) return 3;
-  if (elapsed >= 45000) return 4;
-  return 5;
-}
-
-function gridPoint(row: number, col: number, phase: 0 | 1 = 0): Point {
-  return { x: 6.4 + col * 11.6 + ((row + phase) % 2 ? 5.8 : 0), y: 6.2 + row * 7.2 };
-}
-
-export function traceShotPath(from: Point, aim: Point, endY = 5): Point[] {
-  const direction = normalize({ x: aim.x - from.x, y: Math.min(-3, aim.y - from.y) });
-  const points = [from];
-  let current = { ...from };
-  let dx = direction.x;
-  const dy = direction.y;
-  const boundaryLeft = 5;
-  const boundaryRight = 95;
-  const targetY = clamp(endY, boundaryLeft, 82);
-  for (let step = 0; step < 4 && current.y > targetY; step += 1) {
-    const targetTime = (targetY - current.y) / dy;
-    const wallTime = dx > 0 ? (boundaryRight - current.x) / dx : dx < 0 ? (boundaryLeft - current.x) / dx : Number.POSITIVE_INFINITY;
-    if (wallTime >= 0 && wallTime < targetTime) {
-      current = { x: dx > 0 ? boundaryRight : boundaryLeft, y: current.y + dy * wallTime };
-      points.push(current);
-      dx *= -1;
-      continue;
-    }
-    current = { x: current.x + dx * targetTime, y: targetY };
-    points.push(current);
-    break;
-  }
-  return points.length > 1 ? points : [from, { x: from.x, y: targetY }];
-}
-
-function selectTargetCell(board: GridBubble[], aim: Point, phase: 0 | 1) {
-  const occupied = new Set(board.map(cellKey));
-  const candidates = new Map<string, { col: number; row: number }>();
-  for (let col = 0; col < columns; col += 1) candidates.set(`0:${col}`, { col, row: 0 });
-  for (const bubble of board) {
-    for (const neighbor of neighborCells(bubble.row, bubble.col, phase)) {
-      if (neighbor.row < 0 || neighbor.row > dangerRow || neighbor.col < 0 || neighbor.col >= columns) continue;
-      const key = cellKey(neighbor);
-      if (!occupied.has(key)) candidates.set(key, neighbor);
-    }
-  }
-  let best: { cell: { col: number; row: number }; score: number } | null = null;
-  for (const cell of candidates.values()) {
-    if (occupied.has(cellKey(cell))) continue;
-    const point = gridPoint(cell.row, cell.col, phase);
-    const ray = traceShotPath(shooter, aim, point.y);
-    const impact = ray[ray.length - 1] ?? aim;
-    const exposedNeighbors = neighborCells(cell.row, cell.col, phase).filter((neighbor) => occupied.has(cellKey(neighbor))).length;
-    const candidateScore = distance(point, impact) - exposedNeighbors * 0.12;
-    if (!best || candidateScore < best.score) best = { cell, score: candidateScore };
-  }
-  return best?.cell ?? null;
-}
-
-function pathToTarget(aim: Point, targetCell: { col: number; row: number }, phase: 0 | 1) {
-  const target = gridPoint(targetCell.row, targetCell.col, phase);
-  const traced = traceShotPath(shooter, aim, target.y);
-  return [...traced.slice(0, -1), target];
-}
-
-function connectedCluster(board: GridBubble[], start: GridBubble, include: (bubble: GridBubble) => boolean, phase: 0 | 1) {
-  const byCell = new Map(board.map((bubble) => [cellKey(bubble), bubble]));
-  const visited = new Set<string>();
-  const queue = [start];
-  const found: GridBubble[] = [];
-  while (queue.length) {
-    const bubble = queue.shift()!;
-    if (visited.has(bubble.id) || !include(bubble)) continue;
-    visited.add(bubble.id);
-    found.push(bubble);
-    for (const cell of neighborCells(bubble.row, bubble.col, phase)) {
-      const neighbor = byCell.get(cellKey(cell));
-      if (neighbor && !visited.has(neighbor.id)) queue.push(neighbor);
-    }
-  }
-  return found;
-}
-
-function supportedBubbleIds(board: GridBubble[], phase: 0 | 1) {
-  const byCell = new Map(board.map((bubble) => [cellKey(bubble), bubble]));
-  const supported = new Set<string>();
-  const queue = board.filter((bubble) => bubble.row === 0);
-  while (queue.length) {
-    const bubble = queue.shift()!;
-    if (supported.has(bubble.id)) continue;
-    supported.add(bubble.id);
-    for (const cell of neighborCells(bubble.row, bubble.col, phase)) {
-      const neighbor = byCell.get(cellKey(cell));
-      if (neighbor && !supported.has(neighbor.id)) queue.push(neighbor);
-    }
-  }
-  return supported;
-}
-
-function neighborCells(row: number, col: number, phase: 0 | 1) {
-  const diagonal = (row + phase) % 2 ? 1 : -1;
-  return [
-    { row, col: col - 1 }, { row, col: col + 1 },
-    { row: row - 1, col }, { row: row + 1, col },
-    { row: row - 1, col: col + diagonal }, { row: row + 1, col: col + diagonal }
-  ];
-}
-
-function cellKey(cell: { col: number; row: number }) {
-  return `${cell.row}:${cell.col}`;
-}
-
-function pathLength(path: Point[]) {
-  return path.slice(1).reduce((total, point, index) => total + distance(path[index], point), 0);
-}
-
-function pointAtPathDistance(path: Point[], progress: number): Point {
-  const total = pathLength(path);
-  let remaining = total * progress;
-  for (let index = 1; index < path.length; index += 1) {
-    const start = path[index - 1];
-    const end = path[index];
-    const segment = distance(start, end);
-    if (remaining <= segment) {
-      const ratio = segment ? remaining / segment : 1;
-      return { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio };
-    }
-    remaining -= segment;
-  }
-  return path[path.length - 1] ?? { x: 50, y: 91 };
-}
-
-function samplePath(path: Point[], count: number) {
-  return Array.from({ length: count }, (_, index) => pointAtPathDistance(path, index / Math.max(1, count - 1)));
-}
-
-function animatedPathTransform(path: Point[], progress: Animated.Value, fieldSize: { height: number; width: number }) {
-  const lengths = path.slice(1).map((point, index) => distance(path[index], point));
-  const total = Math.max(0.001, lengths.reduce((sum, value) => sum + value, 0));
-  const inputRange = [0];
+function FlyingBubble({ flight, kind, path, place, unit }: { flight: Animated.Value; kind: BubbleKind; path: BubblePoint[]; place: { left: number; top: number }; unit: number }) {
+  const total = Math.max(0.001, bubblePathLength(path));
   let travelled = 0;
-  for (const length of lengths) {
-    travelled += length;
-    inputRange.push(travelled / total);
-  }
-  const points = path.length > 1 ? path : [shooter, shooter];
-  return [
-    { translateX: progress.interpolate({ inputRange, outputRange: points.map((point) => ((point.x - shooter.x) / 100) * fieldSize.width) }) },
-    { translateY: progress.interpolate({ inputRange, outputRange: points.map((point) => ((point.y - shooter.y) / 100) * fieldSize.height) }) }
-  ];
+  const inputRange = path.map((point, index) => {
+    if (index) travelled += Math.max(0.0001, Math.hypot(point.x - path[index - 1].x, point.y - path[index - 1].y));
+    return travelled / total;
+  });
+  const along = (axis: "x" | "y") => flight.interpolate({ extrapolate: "clamp", inputRange, outputRange: path.map((point) => (point[axis] - path[0][axis]) * unit) });
+  return <Animated.Image fadeDuration={0} source={bubbleImages[kind]} style={[styles.bubble, place, { height: unit, transform: [{ translateX: along("x") }, { translateY: along("y") }], width: unit }]} />;
 }
 
-function normalize(point: Point) {
-  const length = Math.max(0.001, Math.sqrt(point.x * point.x + point.y * point.y));
-  return { x: point.x / length, y: point.y / length };
+function newGame(seed: string) {
+  return {
+    board: initialBoard(seed), cleared: 0, combo: 0, current: shotKind(seed, 0, 0), freezeUntil: 0, maxCombo: 0, misses: 0, next: shotKind(seed, 1, 0), nextRowAt: rowDelay(0),
+    over: false, phase: 0 as BubblePhase, pushes: 0, score: 0, seed, serial: 100, shooting: false, shots: 0, shownSecond: 0
+  };
 }
 
-function distance(a: Point, b: Point) {
-  return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+function initialBoard(seed: string): GridBubble[] {
+  return Array.from({ length: 4 * bubbleColumns }, (_, index) => {
+    const row = Math.floor(index / bubbleColumns);
+    const col = index % bubbleColumns;
+    const kind = allKinds[(col + row * 2 + Math.floor(seededNumber(seed, index) * 2)) % 4];
+    const power: GridPower | undefined = row === 2 && col === Math.floor(seededNumber(seed, 810) * bubbleColumns) ? "bomb" : row === 3 && col === Math.floor(seededNumber(seed, 820) * bubbleColumns) ? "freeze" : undefined;
+    return { col, id: `initial-${row}-${col}`, kind, power, row };
+  });
 }
 
-function percentPosition(x: number, y: number) {
-  return { left: `${x}%` as DimensionValue, top: `${y}%` as DimensionValue };
+function shotKind(seed: string, shot: number, elapsed: number): BubbleKind {
+  return allKinds[Math.floor(seededNumber(seed, 500 + shot * 11) * activeKindCount(elapsed))];
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, value));
+function incomingPower(seed: string, serial: number): GridPower | undefined {
+  const roll = seededNumber(seed, 1100 + serial * 13);
+  return roll > 0.965 ? "bomb" : roll > 0.93 ? "freeze" : undefined;
+}
+
+function activeKindCount(elapsed: number): number {
+  return elapsed >= 55000 ? 6 : elapsed >= 28000 ? 5 : 4;
+}
+
+function rowDelay(elapsed: number): number {
+  return Math.max(4500, 8000 - Math.floor(elapsed / 20000) * 700);
+}
+
+function missLimit(elapsed: number): number {
+  return elapsed >= 80000 ? 3 : elapsed >= 45000 ? 4 : 5;
 }
 
 const styles = StyleSheet.create({
-  aimDot: { backgroundColor: "#fff", borderColor: "#67e8f9", borderRadius: 999, borderWidth: 1, height: 6, marginLeft: -3, marginTop: -3, position: "absolute", width: 6, zIndex: 2 },
-  aimLine: { backgroundColor: "rgba(255,255,255,0.72)", borderRadius: 2, height: 2, position: "absolute", zIndex: 2 },
-  background: { flex: 1 },
-  backgroundShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(2,9,28,0.12)" },
-  body: { color: "#dce9ff", fontSize: 15, fontWeight: "700", lineHeight: 22, textAlign: "center" },
-  bubble: { position: "absolute", zIndex: 5 },
-  bubbleImage: { height: "100%", width: "100%" },
-  closeButton: { alignItems: "center", backgroundColor: "#f8fbff", borderRadius: 10, height: 44, justifyContent: "center", width: 44 },
-  closeText: { color: "#0b1638", fontSize: 24, fontWeight: "900" },
-  controlHint: { alignSelf: "center", backgroundColor: "rgba(4,12,38,0.78)", borderRadius: 999, bottom: 4, paddingHorizontal: 12, paddingVertical: 5, position: "absolute", zIndex: 12 },
-  controlHintText: { color: "#dce9ff", fontSize: 11, fontWeight: "900" },
-  currentBubble: { bottom: 5, height: 60, position: "absolute", width: 60, zIndex: 9 },
-  dangerLine: { borderTopColor: "rgba(251,113,133,0.8)", borderTopWidth: 2, left: 6, position: "absolute", right: 6, top: "82%", zIndex: 3 },
-  dangerText: { alignSelf: "flex-end", backgroundColor: "rgba(77,10,30,0.84)", color: "#fecdd3", fontSize: 9, fontWeight: "900", paddingHorizontal: 5, paddingVertical: 2 },
-  difficultyChip: { backgroundColor: "rgba(14,116,144,0.3)", borderColor: "rgba(103,232,249,0.72)", borderRadius: 999, borderWidth: 1, color: "#cffafe", fontSize: 11, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 6 },
-  difficultyRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "center" },
-  game: { flex: 1 },
-  header: { alignItems: "center", backgroundColor: "#06152b", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 8 },
-  heroBubble: { height: 82, width: 82 },
-  heroBubbleRaised: { marginHorizontal: -8, marginTop: -18, zIndex: 2 },
-  heroBubbles: { flexDirection: "row", height: 86, justifyContent: "center" },
-  hud: { backgroundColor: "#08213b", borderBottomColor: "#67e8f9", borderBottomWidth: 1, flexDirection: "row", gap: 7, minHeight: 42, paddingHorizontal: 10, paddingVertical: 6 },
-  hudChip: { alignItems: "center", backgroundColor: "rgba(34,211,238,0.1)", borderColor: "rgba(103,232,249,0.35)", borderRadius: 999, borderWidth: 1, flex: 1, justifyContent: "center", paddingHorizontal: 7 },
-  hudChipActive: { backgroundColor: "rgba(251,191,36,0.2)", borderColor: "#fbbf24" },
-  hudText: { color: "#f8fbff", fontSize: 12, fontWeight: "900" },
-  gridPower: { alignItems: "center", backgroundColor: "#ef4444", borderColor: "#fff", borderRadius: 999, borderWidth: 2, height: 22, justifyContent: "center", position: "absolute", right: 0, top: 0, width: 22 },
-  gridPowerFreeze: { backgroundColor: "#0ea5e9" },
-  gridPowerText: { color: "#fff", fontSize: 11, fontWeight: "900" },
-  impactRing: { borderColor: "#fbbf24", borderRadius: 999, borderWidth: 3, height: 36, marginLeft: -18, marginTop: -18, position: "absolute", width: 36, zIndex: 11 },
-  launcher: { alignItems: "center", bottom: "3%", height: 92, left: "35%", position: "absolute", width: "30%", zIndex: 8 },
-  launcherBase: { backgroundColor: "#145d65", borderColor: "#a5f3fc", borderRadius: 999, borderWidth: 3, bottom: 0, height: 28, position: "absolute", width: 88 },
-  meta: { color: "#9fb4dd", fontSize: 12, fontWeight: "800" },
-  nextBubble: { bottom: 9, height: 34, left: -18, position: "absolute", width: 34 },
-  nextLabel: { bottom: 43, color: "#cffafe", fontSize: 8, fontWeight: "900", left: -22, position: "absolute" },
-  panel: { alignItems: "center", alignSelf: "center", backgroundColor: "rgba(5,19,43,0.94)", borderColor: "#67e8f9", borderRadius: 16, borderWidth: 1, gap: 14, margin: 16, maxWidth: 520, padding: 20 },
-  panelTitle: { color: "#f8fbff", fontSize: 26, fontWeight: "900", textAlign: "center" },
-  playfield: { flex: 1, overflow: "hidden" },
-  primaryButton: { alignItems: "center", backgroundColor: "#0f8f72", borderRadius: 10, justifyContent: "center", minHeight: 52, paddingHorizontal: 20, width: "100%" },
-  primaryText: { color: "#fff", fontSize: 18, fontWeight: "900" },
-  projectile: { position: "absolute", zIndex: 7 },
-  readyBackground: { flex: 1, justifyContent: "center" },
-  readyShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(2,7,24,0.4)" },
-  resultBackground: { flex: 1, justifyContent: "center" },
-  score: { color: "#fbbf24", fontSize: 58, fontWeight: "900" },
-  secondaryButton: { alignItems: "center", borderColor: "#dce9ff", borderRadius: 10, borderWidth: 1, justifyContent: "center", minHeight: 48, paddingHorizontal: 20, width: "100%" },
-  secondaryText: { color: "#f8fbff", fontSize: 16, fontWeight: "900" },
-  shell: { backgroundColor: "#030d20", flex: 1 },
-  squadOverlay: { position: "absolute", right: 8, top: 8, zIndex: 12 },
-  title: { color: "#f8fbff", fontSize: 24, fontWeight: "900" }
+  aimDot: { position: "absolute" },
+  background: { ...StyleSheet.absoluteFillObject, height: "100%", width: "100%" },
+  bubble: { left: 0, position: "absolute", top: 0 },
+  danger: { borderColor: "rgba(255,120,100,0.55)", borderStyle: "dashed", borderTopWidth: 3, height: 0, left: 14, position: "absolute", right: 14 },
+  dangerNear: { borderColor: "#ff5a4d" },
+  field: { flex: 1, overflow: "hidden" },
+  fill: { height: "100%", width: "100%" },
+  foreground: { bottom: 0, left: 0, position: "absolute" },
+  game: { flex: 1, overflow: "hidden" },
+  ghost: { backgroundColor: "rgba(255,255,255,0.12)", borderWidth: 3, position: "absolute" },
+  heroBubble: { height: 92, width: 92 },
+  heroRaised: { marginTop: -26 },
+  heroRow: { flexDirection: "row", gap: 6 },
+  hud: { flexDirection: "row", gap: 7, justifyContent: "space-between", padding: 10, zIndex: 5 },
+  next: { alignItems: "center", backgroundColor: "rgba(10,42,30,0.86)", borderColor: "rgba(255,255,255,0.22)", borderRadius: 18, borderWidth: 1, paddingHorizontal: 9, paddingVertical: 5, position: "absolute" },
+  nextText: { color: "#ffffff", fontSize: 12, fontWeight: "900" },
+  power: { alignSelf: "center", position: "absolute", top: "20%" },
+  squad: { bottom: 8, position: "absolute", right: 8 }
 });

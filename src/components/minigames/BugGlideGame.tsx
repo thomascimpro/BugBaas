@@ -1,14 +1,20 @@
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, DimensionValue, GestureResponderEvent, Image, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Easing, GestureResponderEvent, Image, LayoutChangeEvent, Pressable, StyleSheet, View } from "react-native";
 import { createArcadeSeed, loadArcadeHighScore, saveArcadeHighScore, seededNumber } from "../../services/arcadeResultService";
 import { arcadeSquadAssistForUser } from "../../services/bugSquadGameBalance";
+import { vibrate } from "../../services/feelPreferences";
+import { dayPartFor } from "../../services/gardenTime";
+import { useI18n } from "../../services/i18n";
 import { playBugSound } from "../../services/soundService";
+import { touchDown } from "../../services/touchDown";
 import { ArcadeRunResult, User } from "../../types";
 import { BugArtImage } from "../BugArtImage";
 import { ArcadeSquadAssist } from "./ArcadeSquadAssist";
-import { GameClock } from "./gameClock";
+import { FloatingText, GameFrame, GameReady, GameResult, Glider, Hearts, HudChip, ScrollingTile, Shake, Sparks, StepClock, gameArt, useGameLoop } from "./gameUi";
 
 type Props = { onBack: () => void; onResult?: (result: ArcadeRunResult) => void; practice?: boolean; ranked?: boolean; seed?: string; user: User };
+type Flash = { color: string; id: number; text?: string; x: number; y: number };
 type State = "ready" | "result" | "running";
 type EntityKind = "bird" | "heart" | "nectar" | "pollen" | "rain" | "shield" | "thorn" | "wind";
 type Entity = { expiresAt?: number; id: string; kind: EntityKind; stationary?: boolean; x: number; y: number; vy: number };
@@ -33,15 +39,15 @@ const phoneSkyWidthCutoff = 410;
 const phoneGameScale = 0.68;
 const minGameScale = 0.68;
 const maxGameScale = 1.28;
-const beeSpriteSheet = require("../../../assets/animated/Bumble Bee Sprite Sheet.png");
-const shieldEffectImage = require("../../../assets/generated/duel_effect_shield_hd.png");
-const windEffectImage = require("../../../assets/generated/duel_effect_lightning_hd.png");
-const nectarImage = require("../../../assets/minigames/extracted/glide_nectar.png");
-const pollenImage = require("../../../assets/minigames/extracted/glide_pollen.png");
-const rainImage = require("../../../assets/minigames/extracted/glide_rain.png");
-const thornImage = require("../../../assets/minigames/extracted/glide_thorn.png");
+const beeBody = require("../../../assets/games/bij_lijf.webp");
+const beeWing = require("../../../assets/games/bij_vleugel.webp");
+const farTrees = require("../../../assets/games/vlieg_ver.webp");
+const nearGrass = require("../../../assets/games/vlieg_voor.webp");
+const clouds = [require("../../../assets/games/wolk_1.webp"), require("../../../assets/games/wolk_2.webp")] as const;
+const thingArt: Record<Exclude<EntityKind, "bird">, number> = { heart: gameArt.hart, nectar: gameArt.nectar, pollen: gameArt.stuifmeel, rain: gameArt.regen, shield: gameArt.schild, thorn: gameArt.doorn, wind: gameArt.bliksem };
 
 export function BugGlideGame({ onBack, onResult, practice = false, ranked = false, seed, user }: Props) {
+  const { t } = useI18n();
   const squadAssist = useMemo(() => arcadeSquadAssistForUser(user), [user.activeBugSquad]);
   const [state, setState] = useState<State>("ready");
   const [bestScore, setBestScore] = useState(0);
@@ -55,9 +61,12 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   const [shield, setShield] = useState(false);
   const [tailwind, setTailwind] = useState(false);
   const [tapPulses, setTapPulses] = useState<TapPulse[]>([]);
-  const [beeFrame, setBeeFrame] = useState(0);
   const [beeDirection, setBeeDirection] = useState<BeeDirection>("right");
   const [gameScale, setGameScale] = useState(1);
+  const [field, setField] = useState({ height: 0, width: 0 });
+  const [flash, setFlash] = useState<Flash | null>(null);
+  const [hitCount, setHitCount] = useState(0);
+  const flashId = useRef(0);
   const entitiesRef = useRef<Entity[]>([]);
   const heartsRef = useRef(3);
   const scoreRef = useRef(0);
@@ -75,7 +84,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   const windUntilRef = useRef(0);
   const tapPulseIdRef = useRef(0);
   const lastTapSoundAtRef = useRef(0);
-  const clockRef = useRef(new GameClock());
+  const clockRef = useRef(new StepClock());
   const seedRef = useRef(createArcadeSeed("bug_glide", user.uid));
   const statsRef = useRef({ hits: 0, pickups: 0, startAt: 0 });
   const finishedRef = useRef(false);
@@ -86,17 +95,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     return () => { active = false; };
   }, [user.uid]);
 
-  useEffect(() => {
-    if (state !== "running") return;
-    const id = setInterval(tick, tickMs);
-    return () => clearInterval(id);
-  }, [state, squadAssist.bugGlide.liftAssist, squadAssist.bugGlide.pickupRadiusBonus, squadAssist.bugGlide.shieldBonusMs]);
-
-  useEffect(() => {
-    if (practice || state === "result") return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
-    return () => subscription.remove();
-  }, [practice, state]);
+  useGameLoop(tickMs, state === "running", tick);
 
   function start() {
     const startingHearts = 3 + squadAssist.bugGlide.extraHeart;
@@ -124,7 +123,8 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     setShield(false);
     setTailwind(false);
     setTapPulses([]);
-    setBeeFrame(0);
+    setFlash(null);
+    setHitCount(0);
     setBeeDirection("right");
     setResult(null);
     setState("running");
@@ -132,6 +132,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   }
 
   function tick() {
+    if (finishedRef.current) return;
     const now = clockRef.current.tick(tickMs);
     const elapsed = now - statsRef.current.startAt;
     if (shieldUntilRef.current > 0 && now >= shieldUntilRef.current) {
@@ -141,7 +142,6 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     const windActive = now < windUntilRef.current;
     if (tailwind !== windActive) setTailwind(windActive);
     movePlayer(now);
-    setBeeFrame(Math.floor(elapsed / 100) % 4);
     setBeeDirection(vyRef.current < -0.45 ? "up" : vyRef.current > 1.25 ? "down" : "right");
     const moved = moveEntities(entitiesRef.current, elapsed);
     const collided = resolveCollisions(moved, now);
@@ -171,6 +171,7 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
   function updateSkyLayout(event: LayoutChangeEvent) {
     const { height, width } = event.nativeEvent.layout;
     skySizeRef.current = { height, width };
+    setField({ height, width });
     const nextScale = gameScaleForSkyWidth(width);
     gameScaleRef.current = nextScale;
     setGameScale((current) => Math.abs(current - nextScale) < 0.01 ? current : nextScale);
@@ -271,7 +272,10 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
         continue;
       }
       if (isPickup(entity.kind)) collect(entity, now);
-      else takeHit(now);
+      else {
+        flashAt(entity, "#ff6a55");
+        takeHit(now);
+      }
     }
     return survivors;
   }
@@ -306,6 +310,12 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
       setTailwind(true);
     }
     setStreak(streakRef.current);
+    flashAt(entity, entity.kind === "heart" ? "#ff7a8a" : "#ffd95e", entity.kind === "nectar" ? "+65" : entity.kind === "pollen" ? "+32" : t(`game.power.${entity.kind}`));
+  }
+
+  function flashAt(entity: Entity, color: string, text?: string) {
+    const { height, width } = skySizeRef.current;
+    setFlash({ color, id: flashId.current += 1, text, x: (entity.x * width) / 100, y: (entity.y * height) / 100 });
   }
 
   function takeHit(now: number) {
@@ -316,6 +326,8 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
       return;
     }
     statsRef.current.hits += 1;
+    setHitCount(statsRef.current.hits);
+    vibrate("success");
     playBugSound("arcade_hit");
     streakRef.current = 0;
     heartsRef.current -= 1;
@@ -333,156 +345,120 @@ export function BugGlideGame({ onBack, onResult, practice = false, ranked = fals
     const highScorePromise = practice ? Promise.resolve(bestScore) : saveArcadeHighScore(user.uid, "bug_glide", finalScore);
     void highScorePromise.then((highScore) => {
       if (!practice) setBestScore(highScore);
-      const nextResult = { combo: maxStreakRef.current, durationMs: resultDurationMs, hits: statsRef.current.hits, localHighScore: highScore, mode: "bug_glide" as const, pickups: statsRef.current.pickups, score: finalScore, streak: heartsRef.current, timestamp: new Date().toISOString() };
+      const nextResult: ArcadeRunResult = { combo: maxStreakRef.current, durationMs: resultDurationMs, hits: statsRef.current.hits, localHighScore: highScore, mode: "bug_glide", pickups: statsRef.current.pickups, score: finalScore, streak: heartsRef.current, timestamp: new Date().toISOString() };
       setResult(nextResult);
       onResult?.(nextResult);
       setState("result");
     });
   }
 
-  function back() {
-    if (!practice && state !== "result") return;
-    if (practice) {
-      onBack();
-      return;
-    }
-    if (state === "running") {
-      Alert.alert("Leave Bug Glide?", "Your run stops if you go back now.", [{ text: "Stay", style: "cancel" }, { text: "Leave", style: "destructive", onPress: onBack }]);
-      return;
-    }
-    onBack();
-  }
-
   const maxHearts = 3 + squadAssist.bugGlide.extraHeart;
 
+  const px = field.width / 100;
+  const py = field.height / 100;
+  const evening = dayPartFor(new Date()) === "evening" || dayPartFor(new Date()) === "night";
+  const size = 78 * gameScale;
+
   return (
-    <View style={styles.shell}>
-      <View style={styles.header}><View><Text style={styles.title}>Bug Glide</Text><Text style={styles.meta}>Best score: {bestScore}</Text></View>{(practice || state === "result") && <Pressable style={styles.closeButton} onPress={back}><Text style={styles.closeText}>x</Text></Pressable>}</View>
-      {state === "ready" && <Ready onStart={start} />}
-      {state === "running" && (
-        <View style={styles.game}>
-          <View style={styles.hud}>
-            <HudChip icon="★" label={String(score)} />
-            <HudChip active={shield} icon={shield ? "🛡" : "♥"} label={shield ? "Shield" : `${hearts}/${maxHearts}`} />
-            <HudChip active={tailwind} icon={tailwind ? "↯" : "🔥"} label={tailwind ? "Wind" : `${streak}x`} />
-          </View>
-          <View
-            ref={skyRef}
-            style={styles.sky}
-            onLayout={updateSkyLayout}
-          >
-            <View style={styles.glideBackdrop}>
-              <View style={styles.moonGlow} />
-              <View style={styles.windTrailOne} />
-              <View style={styles.windTrailTwo} />
-              <View style={styles.windTrailThree} />
-              <View style={styles.leafOne} />
-              <View style={styles.leafTwo} />
-              <View style={styles.leafThree} />
-              <View style={styles.pollenCloudOne} />
-              <View style={styles.pollenCloudTwo} />
-              <View style={styles.pollenCloudThree} />
-            </View>
-            <View pointerEvents="none" style={[styles.previewZone, { left: `${previewZoneStartX}%` }]} />
-            <View pointerEvents="none" style={styles.leftControlStrip}><View style={styles.leftControlStripGrip} /></View>
-            <View pointerEvents="none" style={[styles.flightZoneLine, { left: `${previewZoneStartX}%` }]} />
-            <Text pointerEvents="none" style={[styles.previewLabel, { left: `${previewZoneStartX + 2}%` }]}>Incoming</Text>
-            <View style={styles.skyShade} />
-            <View style={styles.squadOverlay}><ArcadeSquadAssist compact label={`Squad ${squadAssist.activeCount}/3`} user={user} /></View>
-            {entities.map((entity) => <EntityView key={entity.id} entity={entity} scale={gameScale} />)}
-            {tapPulses.map((pulse) => <View key={pulse.id} pointerEvents="none" style={[styles.tapPulse, { left: `${pulse.x}%`, top: `${pulse.y}%` }]} />)}
-            <View pointerEvents="none" style={[styles.player, { left: `${x}%`, top: `${y}%`, transform: [{ scale: gameScale }] }]}>
-              <LifePips current={hearts} max={maxHearts} />
-              <BeeSprite direction={beeDirection} frame={beeFrame} />
-              {shield && <Image accessibilityIgnoresInvertColors resizeMode="contain" source={shieldEffectImage} style={styles.playerShield} />}
-            </View>
-            <Pressable accessibilityLabel="Steer Bug Glide" testID="bug-glide-sky-control" style={styles.skyTouchLayer} onPress={tapSky} />
-          </View>
-        </View>
+    <GameFrame best={bestScore} onBack={onBack} practice={practice} state={state} title={t("arcade.bugGlide.title")}>
+      {state === "ready" && (
+        <GameReady
+          hero={<Bee size={210} />}
+          onStart={start}
+          testID="bug-glide-start"
+          tips={[{ icon: gameArt.bliksem, text: t("game.glide.tip1") }, { icon: gameArt.nectar, text: t("game.glide.tip2") }, { icon: gameArt.doorn, text: t("game.glide.tip3") }]}
+          title={t("game.glide.goal")}
+        />
       )}
-      {state === "result" && result && <Result ranked={ranked} result={result} onBack={onBack} onRetry={start} />}
-    </View>
+      {state === "running" && (
+        <Shake hits={hitCount} style={styles.game}>
+          <View onLayout={updateSkyLayout} ref={skyRef} style={styles.sky}>
+            <LinearGradient colors={evening ? ["#0a1740", "#3a2f7a", "#f08a5d"] : ["#4aa9e8", "#a6ddf5", "#fff0c2"]} style={StyleSheet.absoluteFill} />
+            <View style={[styles.sun, evening && styles.moon]} />
+            {field.height > 0 && (
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                <Cloud durationMs={26000} image={clouds[0]} top={field.height * 0.16} width={field.width * 0.62} wide={field.width} />
+                <Cloud delay={0.55} durationMs={19000} image={clouds[1]} top={field.height * 0.36} width={field.width * 0.46} wide={field.width} />
+                <View style={[styles.layer, { bottom: field.height * 0.05, height: field.height * 0.36 }]}><ScrollingTile direction="left" durationMs={tailwind ? 15000 : 24000} height={field.height * 0.36} size={field.height * 0.36 * 3.5} source={farTrees} width={field.width} /></View>
+                <View style={[styles.layer, { bottom: -14, height: field.height * 0.2 }]}><ScrollingTile direction="left" durationMs={tailwind ? 3600 : 6400} height={field.height * 0.2} size={field.height * 0.2 * 3.636} source={nearGrass} width={field.width} /></View>
+                {entities.map((entity) => <Glider key={entity.id} ms={tickMs} x={entity.x * px - 36} y={entity.y * py - 36}><GlideThing kind={entity.kind} scale={gameScale} /></Glider>)}
+                {tapPulses.map((pulse) => <Sparks key={pulse.id} color="#ffffff" count={5} reach={26} x={pulse.x * px} y={pulse.y * py} />)}
+                <Glider ms={tickMs} x={x * px - 52} y={y * py - 52}>
+                  <View style={{ transform: [{ scale: gameScale }, { rotate: beeDirection === "up" ? "-12deg" : beeDirection === "down" ? "12deg" : "0deg" }] }}><Bee size={104} /></View>
+                  {shield && <Image source={gameArt.schild} style={[styles.shield, { height: size * 0.6, width: size * 0.6 }]} />}
+                </Glider>
+                {flash && <Sparks key={`f${flash.id}`} color={flash.color} x={flash.x} y={flash.y} />}
+                {flash?.text ? <FloatingText key={`t${flash.id}`} color={flash.color} x={Math.max(80, Math.min(field.width - 80, flash.x))} y={flash.y - 30}>{flash.text}</FloatingText> : null}
+              </View>
+            )}
+            <Pressable accessibilityLabel={t("game.glide.tip1")} {...touchDown(tapSky)} style={styles.touch} testID="bug-glide-sky-control" />
+            <View pointerEvents="none" style={styles.hud}>
+              <HudChip icon={gameArt.munt} label={String(score)} />
+              {tailwind || streak > 1 ? <HudChip hot={tailwind || streak > 2} icon={tailwind ? gameArt.bliksem : undefined} label={tailwind ? t("game.power.wind") : t("game.chain", { count: streak })} /> : <View />}
+              <HudChip><Hearts current={hearts} max={maxHearts} /></HudChip>
+            </View>
+            <View pointerEvents="none" style={styles.squad}><ArcadeSquadAssist compact label={`${squadAssist.activeCount}/3`} user={user} /></View>
+          </View>
+        </Shake>
+      )}
+      {state === "result" && result && (
+        <GameResult
+          facts={[{ icon: gameArt.nectar, text: t("game.collected", { count: result.pickups }) }, { icon: gameArt.bliksem, text: t("game.chain", { count: result.combo }) }]}
+          onBack={onBack}
+          onRetry={start}
+          ranked={ranked}
+          result={result}
+        />
+      )}
+    </GameFrame>
   );
 }
 
-function BeeSprite({ direction, frame }: { direction: BeeDirection; frame: number }) {
-  const row = direction === "up" ? 2 : direction === "down" ? 3 : 0;
+function Cloud({ delay = 0, durationMs, image, top, wide, width }: { delay?: number; durationMs: number; image: number; top: number; wide: number; width: number }) {
+  const value = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let active = true;
+    const drift = (from: number) => {
+      value.setValue(from);
+      Animated.timing(value, { duration: durationMs * (1 - from), easing: Easing.linear, isInteraction: false, toValue: 1, useNativeDriver: true }).start(({ finished }) => { if (finished && active) drift(0); });
+    };
+    drift(delay);
+    return () => {
+      active = false;
+      value.stopAnimation();
+    };
+  }, [delay, durationMs, value]);
+  return <Animated.Image fadeDuration={0} resizeMode="contain" source={image} style={{ height: width * 0.5, left: 0, opacity: 0.92, position: "absolute", top, transform: [{ translateX: value.interpolate({ inputRange: [0, 1], outputRange: [wide, -width] }) }], width }} />;
+}
+
+const Bee = React.memo(function Bee({ size }: { size: number }) {
+  const flap = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(flap, { duration: 70, easing: Easing.linear, isInteraction: false, toValue, useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([step(1), step(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [flap]);
+  const fill = { height: size, left: 0, position: "absolute" as const, top: 0, width: size };
   return (
-    <View style={styles.beeSpriteFrame}>
-      <Image accessibilityIgnoresInvertColors source={beeSpriteSheet} style={[styles.beeSpriteSheet, { left: -frame * 64, top: -row * 64 }]} />
+    <View style={{ height: size, width: size }}>
+      <Image fadeDuration={0} source={beeBody} style={fill} />
+      <Animated.Image fadeDuration={0} source={beeWing} style={[fill, { transform: [{ rotate: flap.interpolate({ inputRange: [0, 1], outputRange: ["-16deg", "12deg"] }) }, { scaleY: flap.interpolate({ inputRange: [0, 1], outputRange: [1, 0.55] }) }], transformOrigin: "36% 38%" }]} />
     </View>
   );
-}
+});
 
-function HudChip({ active = false, icon, label }: { active?: boolean; icon: string; label: string }) {
+const GlideThing = React.memo(function GlideThing({ kind, scale }: { kind: EntityKind; scale: number }) {
+  const good = isPickup(kind);
   return (
-    <View style={[styles.hudChip, active && styles.hudChipActive]}>
-      <Text style={styles.hudIcon}>{icon}</Text>
-      <Text style={styles.hudText}>{label}</Text>
+    <View style={[styles.thing, { transform: [{ scale: scale * 1.3 }] }]}>
+      {good && <View style={styles.glow} />}
+      {kind === "bird"
+        ? <View style={styles.wasp}><BugArtImage bugId="hoornaar" fallbackVariant="dragonfly" size={58} /></View>
+        : <Image fadeDuration={0} source={thingArt[kind]} style={styles.thingArt} />}
     </View>
   );
-}
-
-function LifePips({ current, max }: { current: number; max: number }) {
-  return (
-    <View style={styles.lifePips}>
-      {Array.from({ length: max }).map((_, index) => (
-        <View key={index} style={[styles.lifePip, index >= current && styles.lifePipEmpty]} />
-      ))}
-    </View>
-  );
-}
-
-function Ready({ onStart }: { onStart: () => void }) {
-  return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Keep the bug flying</Text>
-      <Text style={styles.body}>Tap left or right of the bug to steer. Right strip previews incoming stuff.</Text>
-      <View style={styles.legendGrid}>
-        <LegendItem icon="🍯" label="Nectar" tone="good" />
-        <LegendItem icon="✦" label="Pollen" tone="good" />
-        <LegendItem icon="♥" label="Heart" tone="good" />
-        <LegendItem icon="🛡" label="Shield" tone="good" />
-        <LegendItem icon="↯" label="Wind" tone="good" />
-        <LegendItem icon="!" label="Dodge" tone="bad" />
-      </View>
-      <Pressable style={styles.primaryButton} onPress={onStart}><Text style={styles.primaryText}>Start</Text></Pressable>
-    </View>
-  );
-}
-
-function LegendItem({ icon, label, tone }: { icon: string; label: string; tone: "bad" | "good" }) {
-  return (
-    <View style={[styles.legendItem, tone === "bad" ? styles.legendBad : styles.legendGood]}>
-      <Text style={styles.legendIcon}>{icon}</Text>
-      <Text style={styles.legendLabel}>{label}</Text>
-    </View>
-  );
-}
-
-function Result({ onBack, onRetry, ranked, result }: { onBack: () => void; onRetry: () => void; ranked: boolean; result: ArcadeRunResult }) {
-  return (
-    <View style={styles.panel}>
-      <Text style={styles.panelTitle}>Bug Glide result</Text>
-      <Text style={styles.score}>{result.score}</Text>
-      <Text style={styles.body}>Best score: {result.localHighScore}</Text>
-      <Text style={styles.body}>Pickups: {result.pickups} | Hits: {result.hits} | Streak: {result.combo}</Text>
-      {!ranked && <Pressable style={styles.primaryButton} onPress={onRetry}><Text style={styles.primaryText}>Retry</Text></Pressable>}
-      <Pressable style={ranked ? styles.primaryButton : styles.secondaryButton} onPress={onBack}><Text style={ranked ? styles.primaryText : styles.secondaryText}>Back to Arena</Text></Pressable>
-    </View>
-  );
-}
-
-function EntityView({ entity, scale }: { entity: Entity; scale: number }) {
-  const position = { left: `${entity.x}%` as DimensionValue, top: `${entity.y}%` as DimensionValue, transform: [{ scale }] };
-  if (entity.kind === "bird") return <View style={[styles.entity, styles.hazard, position]}><BugArtImage bugId="hoornaar" fallbackVariant="dragonfly" size={48} /></View>;
-  if (entity.kind === "thorn") return <View style={[styles.entity, styles.thorn, position]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={thornImage} style={styles.objectImage} /></View>;
-  if (entity.kind === "rain") return <View style={[styles.entity, styles.rain, position]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={rainImage} style={styles.objectImage} /></View>;
-  if (entity.kind === "heart") return <View style={[styles.entity, styles.pickup, position]}><Text style={styles.heartPickup}>+</Text></View>;
-  if (entity.kind === "shield") return <View style={[styles.entity, styles.pickup, position]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={shieldEffectImage} style={styles.objectImage} /></View>;
-  if (entity.kind === "wind") return <View style={[styles.entity, styles.pickup, position]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={windEffectImage} style={styles.objectImage} /></View>;
-  return <View style={[styles.entity, styles.pickup, position]}><Image accessibilityIgnoresInvertColors resizeMode="contain" source={entity.kind === "nectar" ? nectarImage : pollenImage} style={styles.objectImage} /></View>;
-}
+});
 
 function isPickup(kind: EntityKind) {
   return kind === "heart" || kind === "nectar" || kind === "pollen" || kind === "shield" || kind === "wind";
@@ -504,65 +480,17 @@ function clamp(value: number, min: number, max: number) {
 }
 
 const styles = StyleSheet.create({
-  glideBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "#061827", overflow: "hidden" },
-  beeSpriteFrame: { height: 64, overflow: "hidden", width: 64 },
-  beeSpriteSheet: { height: 256, position: "absolute", width: 256 },
-  body: { color: "#dfe9df", fontSize: 15, fontWeight: "700", lineHeight: 22, textAlign: "center" },
-  closeButton: { alignItems: "center", backgroundColor: "#f9fbf7", borderRadius: 10, height: 44, justifyContent: "center", width: 44 },
-  closeText: { color: "#102018", fontSize: 24, fontWeight: "900" },
-  entity: { alignItems: "center", height: 56, justifyContent: "center", marginLeft: -28, marginTop: -28, position: "absolute", width: 56, zIndex: 4 },
-  game: { flex: 1, position: "relative" },
-  leafOne: { backgroundColor: "#1f7a3f", borderRadius: 999, height: 120, left: -38, opacity: 0.55, position: "absolute", top: 82, transform: [{ rotate: "34deg" }], width: 54 },
-  leafThree: { backgroundColor: "#5f8f2f", borderRadius: 999, bottom: 46, height: 150, opacity: 0.42, position: "absolute", right: -36, transform: [{ rotate: "-28deg" }], width: 62 },
-  leafTwo: { backgroundColor: "#2f9e44", borderRadius: 999, height: 92, opacity: 0.36, position: "absolute", right: 28, top: 176, transform: [{ rotate: "-42deg" }], width: 42 },
-  leftControlStrip: { alignItems: "center", backgroundColor: "rgba(7,29,18,0.82)", borderRightColor: "rgba(215,189,87,0.7)", borderRightWidth: 2, bottom: 0, justifyContent: "center", left: 0, position: "absolute", top: 0, width: leftControlStripWidth, zIndex: 12 },
-  leftControlStripGrip: { backgroundColor: "rgba(249,251,247,0.7)", borderRadius: 999, height: 58, width: 4 },
-  lifePip: { backgroundColor: "#22c55e", borderColor: "#f9fbf7", borderRadius: 999, borderWidth: 1, height: 9, width: 20 },
-  lifePipEmpty: { backgroundColor: "rgba(239,68,68,0.45)", borderColor: "rgba(249,251,247,0.45)" },
-  lifePips: { flexDirection: "row", gap: 3, position: "absolute", top: -14, zIndex: 9 },
-  moonGlow: { backgroundColor: "rgba(255,244,191,0.42)", borderRadius: 999, height: 96, opacity: 0.8, position: "absolute", right: 36, top: 34, width: 96 },
-  pollenCloudOne: { backgroundColor: "rgba(245,159,0,0.42)", borderRadius: 999, height: 18, left: 80, position: "absolute", top: 86, width: 18 },
-  pollenCloudThree: { backgroundColor: "rgba(245,159,0,0.32)", borderRadius: 999, bottom: 134, height: 15, position: "absolute", right: 96, width: 15 },
-  pollenCloudTwo: { backgroundColor: "rgba(255,244,191,0.36)", borderRadius: 999, height: 12, left: 168, position: "absolute", top: 190, width: 12 },
-  hazard: { backgroundColor: "rgba(239,68,68,0.18)", borderColor: "#ef4444", borderRadius: 14, borderWidth: 3 },
-  header: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14, paddingTop: 8 },
-  heartPickup: { color: "#f9fbf7", fontSize: 40, fontWeight: "900", lineHeight: 44 },
-  hud: { backgroundColor: "rgba(7,29,18,0.9)", borderBottomColor: "rgba(215,189,87,0.55)", borderBottomWidth: 1, flexDirection: "row", gap: 7, justifyContent: "space-between", minHeight: 34, paddingBottom: 5, paddingHorizontal: 12, paddingTop: 4 },
-  hudChip: { alignItems: "center", backgroundColor: "rgba(249,251,247,0.08)", borderColor: "rgba(215,189,87,0.28)", borderRadius: 999, borderWidth: 1, flex: 1, flexDirection: "row", gap: 4, justifyContent: "center", minHeight: 25, paddingHorizontal: 7 },
-  hudChipActive: { backgroundColor: "rgba(34,197,94,0.2)", borderColor: "#22c55e" },
-  hudIcon: { color: "#f9fbf7", fontSize: 12, fontWeight: "900" },
-  hudText: { color: "#d7bd57", fontSize: 12, fontWeight: "900" },
-  legendBad: { backgroundColor: "rgba(239,68,68,0.16)", borderColor: "rgba(239,68,68,0.72)" },
-  legendGood: { backgroundColor: "rgba(34,197,94,0.14)", borderColor: "rgba(34,197,94,0.62)" },
-  legendGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", width: "100%" },
-  legendIcon: { color: "#f9fbf7", fontSize: 16, fontWeight: "900" },
-  legendItem: { alignItems: "center", borderRadius: 999, borderWidth: 1, flexDirection: "row", gap: 5, minHeight: 32, paddingHorizontal: 10 },
-  legendLabel: { color: "#f9fbf7", fontSize: 12, fontWeight: "900" },
-  meta: { color: "#a9b8ae", fontSize: 12, fontWeight: "800" },
-  objectImage: { height: 52, width: 52 },
-  panel: { alignItems: "center", backgroundColor: "rgba(16,32,24,0.94)", borderColor: "#d7bd57", borderRadius: 10, borderWidth: 1, gap: 14, margin: 16, padding: 18 },
-  panelTitle: { color: "#f9fbf7", fontSize: 26, fontWeight: "900", textAlign: "center" },
-  pickup: { backgroundColor: "rgba(34,197,94,0.18)", borderColor: "#22c55e", borderRadius: 999, borderWidth: 3 },
-  player: { alignItems: "center", backgroundColor: "rgba(249,251,247,0.1)", borderColor: "#d7bd57", borderRadius: 18, borderWidth: 2, height: 78, justifyContent: "center", marginLeft: -39, marginTop: -39, position: "absolute", width: 78, zIndex: 6 },
-  playerShield: { height: 92, opacity: 0.72, position: "absolute", width: 92, zIndex: 10 },
-  primaryButton: { alignItems: "center", backgroundColor: "#168251", borderRadius: 8, justifyContent: "center", minHeight: 52, paddingHorizontal: 20, width: "100%" },
-  primaryText: { color: "#fff", fontSize: 18, fontWeight: "900" },
-  previewLabel: { color: "rgba(249,251,247,0.58)", fontSize: 10, fontWeight: "900", letterSpacing: 1, position: "absolute", textTransform: "uppercase", top: 50, zIndex: 2 },
-  previewZone: { backgroundColor: "rgba(215,189,87,0.08)", borderLeftColor: "rgba(215,189,87,0.28)", borderLeftWidth: 1, bottom: 0, position: "absolute", right: 0, top: 0, zIndex: 1 },
-  flightZoneLine: { backgroundColor: "rgba(249,251,247,0.28)", bottom: 0, position: "absolute", top: 0, width: 2, zIndex: 2 },
-  rain: { backgroundColor: "rgba(239,68,68,0.18)", borderColor: "#ef4444", borderRadius: 14, borderWidth: 3 },
-  score: { color: "#d7bd57", fontSize: 56, fontWeight: "900" },
-  secondaryButton: { alignItems: "center", borderColor: "#d7e1d9", borderRadius: 8, borderWidth: 1, justifyContent: "center", minHeight: 48, paddingHorizontal: 20, width: "100%" },
-  secondaryText: { color: "#f9fbf7", fontSize: 16, fontWeight: "900" },
-  shell: { backgroundColor: "#071d12", flex: 1 },
+  game: { flex: 1 },
+  glow: { backgroundColor: "rgba(255,232,130,0.42)", borderRadius: 34, height: 68, position: "absolute", width: 68 },
+  hud: { flexDirection: "row", gap: 7, justifyContent: "space-between", left: 10, position: "absolute", right: 10, top: 10 },
+  layer: { left: 0, overflow: "hidden", position: "absolute", right: 0 },
+  moon: { backgroundColor: "#f4f0d6", height: 58, width: 58 },
+  shield: { bottom: 0, position: "absolute", right: -6 },
   sky: { flex: 1, overflow: "hidden" },
-  skyTouchLayer: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
-  skyShade: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(3,12,18,0.18)" },
-  squadOverlay: { position: "absolute", right: 10, top: 10, zIndex: 8 },
-  tapPulse: { backgroundColor: "rgba(215,189,87,0.28)", borderColor: "rgba(249,251,247,0.75)", borderRadius: 999, borderWidth: 2, height: 44, marginLeft: -22, marginTop: -22, position: "absolute", width: 44, zIndex: 3 },
-  thorn: { backgroundColor: "rgba(239,68,68,0.18)", borderColor: "#ef4444", borderRadius: 14, borderWidth: 3 },
-  title: { color: "#f9fbf7", fontSize: 24, fontWeight: "900" },
-  windTrailOne: { backgroundColor: "rgba(120,210,255,0.18)", borderRadius: 999, height: 4, left: -40, position: "absolute", top: 128, transform: [{ rotate: "-12deg" }], width: 340 },
-  windTrailThree: { backgroundColor: "rgba(249,251,247,0.12)", borderRadius: 999, bottom: 104, height: 3, left: 18, position: "absolute", transform: [{ rotate: "-18deg" }], width: 280 },
-  windTrailTwo: { backgroundColor: "rgba(156,54,181,0.16)", borderRadius: 999, height: 5, left: 44, position: "absolute", top: 238, transform: [{ rotate: "-16deg" }], width: 360 }
+  squad: { left: 8, position: "absolute", top: 58 },
+  sun: { backgroundColor: "#ffe27a", borderRadius: 60, height: 92, position: "absolute", right: 34, shadowColor: "#ffd95e", shadowOffset: { height: 0, width: 0 }, shadowOpacity: 0.9, shadowRadius: 40, top: 74, width: 92 },
+  thing: { alignItems: "center", height: 72, justifyContent: "center", width: 72 },
+  thingArt: { height: 54, width: 54 },
+  touch: { ...StyleSheet.absoluteFillObject },
+  wasp: { transform: [{ rotate: "-90deg" }] }
 });

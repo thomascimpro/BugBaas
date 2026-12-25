@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { BugStatus } from "../types";
 import { statusLabel, useI18n } from "../services/i18n";
 
@@ -23,13 +24,13 @@ export function StatusBadge({ status }: { status: BugStatus }) {
 
 const styles = StyleSheet.create({
   badge: {
-    borderRadius: 6,
+    borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 4,
     alignSelf: "flex-start"
   },
   text: {
-    color: "#263238",
+    color: "#ffffff",
     fontSize: 12,
     fontWeight: "700"
   }

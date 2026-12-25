@@ -1,5 +1,6 @@
 import React, { useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Pressable, StyleSheet, View } from "react-native";
+import { Text } from "./AppText";
 import { feelPreferences, vibrate } from "../services/feelPreferences";
 import { useI18n } from "../services/i18n";
 import { getTierForPoints, pointsUntilNextTier, userTiers } from "../services/pointsService";
@@ -23,7 +24,7 @@ export function TierBadge({ points, compact = false, rank }: Props) {
     : 100;
 
   return (
-    <View style={[styles.card, compact && styles.compact, { backgroundColor: tier.frameBackground, borderColor: tier.frameColor }]}>
+    <View style={[styles.card, compact && styles.compact, { backgroundColor: "rgba(9,38,27,0.9)", borderColor: tier.frameColor }]}>
       <View style={[styles.frameGlow, { backgroundColor: tier.frameAccent }]} />
       <View style={[styles.innerFrame, { borderColor: tier.frameAccent }]}>
         <View style={[styles.circuitLine, styles.circuitTop, { backgroundColor: tier.frameColor }]} />
@@ -34,7 +35,7 @@ export function TierBadge({ points, compact = false, rank }: Props) {
         <JumpingBug><BugArtImage bugId={tier.bugArtId} fallbackLevel={tier.evolutionLevel} fallbackVariant={tier.insect} size={compact ? Math.max(42, tier.bugSize * 0.68) : Math.max(64, tier.bugSize * 0.86)} /></JumpingBug>
       </View>
       <View style={styles.body}>
-        <Text style={[styles.name, { color: tier.color }]}>{rank === 0 ? t("tier.super") : tr(tier.title)}</Text>
+        <Text style={[styles.name, { color: tier.frameAccent }]}>{rank === 0 ? t("tier.super") : tr(tier.title)}</Text>
         <Text style={styles.meta}>{compact ? points : <CountUp id="tier-points" value={points} />} {t("common.pointsShort")}</Text>
         {!compact && (
           <>
@@ -82,15 +83,14 @@ function JumpingBug({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   card: {
     alignItems: "center",
-    backgroundColor: "#fdfefb",
-    borderRadius: 8,
+    backgroundColor: "rgba(13,48,34,0.92)",
+    borderRadius: 18,
     borderWidth: 3,
-    elevation: 2,
     flexDirection: "row",
     gap: 12,
     overflow: "hidden",
     padding: 12,
-    shadowColor: "#102018",
+    shadowColor: "#14332a",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 6
@@ -109,8 +109,8 @@ const styles = StyleSheet.create({
   },
   innerFrame: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.58)",
-    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: 18,
     borderWidth: 1,
     height: 92,
     justifyContent: "center",
@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   },
   medal: {
     alignItems: "center",
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 2,
     bottom: -12,
     height: 30,
@@ -156,24 +156,24 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   meta: {
-    color: "#53645d",
+    color: "#cfe6d6",
     fontSize: 12,
     marginTop: 2
   },
   next: {
-    color: "#77847f",
+    color: "#cfe6d6",
     fontSize: 12,
     marginTop: 5
   },
   progressTrack: {
-    backgroundColor: "rgba(16,32,24,0.13)",
-    borderRadius: 8,
+    backgroundColor: "rgba(20,51,42,0.13)",
+    borderRadius: 18,
     height: 7,
     marginTop: 7,
     overflow: "hidden"
   },
   progressFill: {
-    borderRadius: 8,
+    borderRadius: 18,
     height: "100%"
   }
 });

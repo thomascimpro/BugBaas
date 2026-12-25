@@ -13,7 +13,7 @@ const palette: Record<InsectVariant, { body: string; shell: string; leg: string 
   beetle: { body: "#2f6b4f", shell: "#5aa27c", leg: "#12382a" },
   grasshopper: { body: "#587c2d", shell: "#9bc45f", leg: "#263914" },
   dragonfly: { body: "#356d7c", shell: "#9bd7df", leg: "#163845" },
-  ladybug: { body: "#b83227", shell: "#f2675a", leg: "#17211c" },
+  ladybug: { body: "#c73e30", shell: "#f2675a", leg: "#17211c" },
   crawler: { body: "#6b5f2f", shell: "#c7a94c", leg: "#3c3216" }
 };
 
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
   },
   shadow: {
     backgroundColor: "#334238",
-    borderRadius: 8,
+    borderRadius: 18,
     bottom: 2,
     height: 4,
     opacity: 0.16,

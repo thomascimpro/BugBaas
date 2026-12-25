@@ -14,7 +14,7 @@ const actionColors: Record<BuddyCareAction, string> = {
   adventure: "#f59f00",
   clean: "#38bdf8",
   feed: "#69c88d",
-  play: "#d7bd57",
+  play: "#f5c542",
   train: "#9c36b5"
 };
 

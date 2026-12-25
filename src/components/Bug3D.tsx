@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
   },
   shadow: {
     alignSelf: "center",
-    backgroundColor: "rgba(16,32,24,0.16)",
+    backgroundColor: "rgba(20,51,42,0.16)",
     borderRadius: 999,
     position: "absolute"
   },
